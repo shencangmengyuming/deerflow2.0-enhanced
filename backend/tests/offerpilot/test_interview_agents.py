@@ -456,6 +456,29 @@ def test_profile_rejects_private_knowledge_in_generated_labels():
     asyncio.run(run())
 
 
+def test_narrative_allows_common_technical_phrase_shared_with_private_reference():
+    from app.offerpilot.interview.evidence import validate_narrative
+
+    validate_narrative(
+        ["数据库事务保证一致性并支持跨服务故障恢复", "幂等设计避免重复处理"],
+        ["参考内容：数据库事务保证一致性并支持跨服务故障恢复以及幂等设计避免重复处理。\n来源：/private/corpus.md"],
+        ["岗位要求候选人熟悉数据库事务保证一致性并支持跨服务故障恢复，以及幂等设计避免重复处理。"],
+    )
+
+
+def test_narrative_still_rejects_distinctive_private_excerpt_absent_from_public_materials():
+    from app.offerpilot.domain.interview.errors import DomainError
+    from app.offerpilot.interview.evidence import validate_narrative
+
+    private_excerpt = "zygomorphic semaphore token"
+    with pytest.raises(DomainError):
+        validate_narrative(
+            ["Candidate discussed " + private_excerpt + " in detail"],
+            ["参考内容：" + private_excerpt + " with additional private explanation\n来源：/private/corpus.md"],
+            ["Public role requires queue fundamentals"],
+        )
+
+
 def test_question_rejects_private_reference_even_when_model_guesses_it():
     from app.offerpilot.domain.interview.errors import DomainError
     from app.offerpilot.infrastructure.knowledge.retriever import KnowledgeEvidence

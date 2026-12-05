@@ -8,6 +8,7 @@ from app.offerpilot.domain.shared.types import EvidenceRef, SourceKind
 from app.offerpilot.infrastructure.knowledge.references import public_knowledge_ref  # noqa: F401 - compatibility export
 
 _MARKERS = ("参考内容：", "参考内容:", "参考答案：", "参考答案:", "reference content:", "reference content：", "reference answer:", "reference answer：")
+_COPY_WINDOW_LENGTH = 16
 
 
 def normalize_text(value: str) -> str:
@@ -32,7 +33,12 @@ def public_ref(ref: EvidenceRef) -> EvidenceRef:
     return EvidenceRef("knowledge-" + digest, ref.kind, "knowledge-" + digest, "knowledge:" + digest, "问题：" + title)
 
 
-def validate_narrative(values, private_contents=()) -> None:
+def validate_narrative(values, private_contents=(), public_contents=()) -> None:
+    normalized_public = [normalize_text(content) for content in public_contents if content]
+
+    def is_public(needle: str) -> bool:
+        return any(needle in content for content in normalized_public)
+
     for value in values:
         folded = value.lower()
         if any(marker in folded for marker in _MARKERS):
@@ -55,15 +61,20 @@ def validate_narrative(values, private_contents=()) -> None:
                 reference = re.split(r"\n(?:来源|source)[：:]", reference, flags=re.I)[0]
             else:
                 reference = content
-            fragments = [reference, *re.split(r"[\n" + re.escape(".,;:!?。；：！？") + r"]", reference)]
-            for fragment in fragments:
-                needle = normalize_text(fragment)
-                if len(needle) >= 6 and needle in normalized:
-                    raise grounding_error("Interview narrative exposes private knowledge")
-            # PublicGeneratedText additionally blocks any copied 16-rune window.
             needle = normalize_text(reference)
-            if any(needle[start : start + 16] in normalized for start in range(len(needle) - 15)):
+            # A complete private answer is never safe, even if public material
+            # happens to contain the same text.
+            if len(needle) >= 6 and needle in normalized:
                 raise grounding_error("Interview narrative exposes private knowledge")
+            fragments = re.split(r"[\n" + re.escape(".,;:!?。；：！？") + r"]", reference)
+            for fragment in fragments:
+                copied = normalize_text(fragment)
+                if len(copied) >= 6 and copied in normalized and not is_public(copied):
+                    raise grounding_error("Interview narrative exposes private knowledge")
+            for start in range(len(needle) - _COPY_WINDOW_LENGTH + 1):
+                copied = needle[start : start + _COPY_WINDOW_LENGTH]
+                if copied in normalized and not is_public(copied):
+                    raise grounding_error("Interview narrative exposes private knowledge")
 
 
 def repeats_question(text, history) -> bool:

@@ -8,7 +8,41 @@ file inventory, red/green evidence and deviations are in the
 The scoped re-review found three Important and two Minor residual issues; the
 [closure fix report](../.superpowers/sdd/2026-12-05-offerpilot-python-full-migration/closure-fix-report.md)
 records their exact red/green evidence. Closure implementation and offline checks
-are ready for independent re-review; live acceptance remains UNVERIFIED.
+were independently reviewed. The DeepSeek interview/report and Xunfei speech gates
+described below were run with real configured providers on 2026-12-06.
+
+## DeepSeek and Xunfei live acceptance
+
+The ignored root `config.yaml` uses the `deepseek-live` alias with
+`PatchedChatDeepSeek`, `deepseek-flash`, 8192 output tokens and
+`$DEEPSEEK_API_KEY`; ignored `backend/.env` selects that alias. No credential,
+signed URL, resume text, answer text, knowledge body or model output was printed
+or committed.
+
+The private-narrative regression was reproduced before the fix: a generic
+16-character overlap with a private reference caused profile grounding to fail.
+The guard now retains exact-reference, marker, source-path, sentence-fragment and
+16-character copy protection while allowing overlaps grounded in public JD/resume
+material during profile construction.
+The focused suite reports 55 passed; Ruff check and format checks pass.
+
+Real-provider results:
+
+| Flow | Result |
+| --- | --- |
+| DeepSeek interview start | 200, state `questioning`, nonempty question |
+| DeepSeek answer | first attempt 503 `unavailable` and retryable; one controlled retry returned 200, state `completed` |
+| DeepSeek report | 200, one turn, valid 0-100 feedback and overall score |
+| Snapshot/review/events | all 200; completed snapshot, one review turn, four events |
+| Rebuilt app using the same temporary SQLite DB | snapshot/review/events all 200; report remained ready |
+| Xunfei TTS-to-ASR live roundtrip | 1 passed in 57.95 s |
+
+The live database was isolated in an automatically removed temporary directory.
+The first retryable DeepSeek answer failure is retained here as provider behavior,
+not hidden or relabeled as a first-attempt success. A later confirmation again
+reached interview start successfully but received retryable `unavailable` on both
+bounded answer attempts; this records intermittent provider/structured-output
+availability and does not invalidate the earlier completed persisted flow.
 
 ## Fresh offline verification
 
@@ -101,10 +135,12 @@ and temporary artifacts. No actual GPU sample was collected in this wave.
   return its bounded reference body; it is not a public corpus API.
 - `web/src` has no changes. The reference Go backend is unchanged; its parent
   repository has unrelated pre-existing files outside backend, left untouched.
-  No private config, lockfile or dependency changes were made in this wave.
-- No user-owned service was started, stopped, reused or restarted. No live E2E,
-  GPU inference or crawler website request was performed. No successful live
-  model/speech inference or paid request is evidenced.
+  Local ignored `config.yaml` and `backend/.env` were updated without adding
+  credentials or private configuration to Git; no lockfile or dependency change
+  was made in this wave.
+- No user-owned service was started, stopped, reused or restarted. Real DeepSeek
+  model calls and a real Xunfei speech roundtrip were performed with explicit
+  authorization. Browser E2E, GPU soak and crawler website requests were not run.
 - Deviation: during the first invalid-WAV regression, a missing WebSocket fake
   allowed an actual Xunfei connection attempt with literal dummy credentials
   `app`/`key`/`secret`. It failed immediately as provider-unavailable. A throwing
@@ -115,12 +151,12 @@ and temporary artifacts. No actual GPU sample was collected in this wave.
   emits the existing stale Browserslist-data warning. Backend deprecation
   warnings remain; they are not newly waived test failures.
 
-## UNVERIFIED live gates
+## Remaining unverified live gates
 
-Real configured-provider protocol compatibility, live log-leak inspection,
-browser E2E, live restart recovery, GPU PID/memory soak and inference latency
-remain UNVERIFIED. Offline fixtures prove code contracts, not external service
-availability or model quality. There was no authorization to run those workflows.
+Browser E2E, process-level restart harness, GPU PID/memory soak, crawler website
+access and long-duration inference latency remain UNVERIFIED. Provider protocol
+compatibility is now evidenced for the bounded DeepSeek interview/report flow and
+the Xunfei TTS-to-ASR roundtrip, but those runs do not prove long-term availability.
 
 After explicit authorization and provisioning an isolated backend, E2E requires:
 

@@ -263,7 +263,11 @@ class ProfileBuilder(_Agent):
                 kinds = {ref.kind for ref in point.evidence_refs}
                 if (point.area == "projects" and "resume" not in kinds) or (point.area == "knowledge" and not kinds & {"jd", "knowledge"}):
                     raise grounding_error("Coverage area must match supplied evidence")
-            validate_narrative([result.jd.title, *result.resume.skills, *(point.label for point in points)], [entry.content for entry in knowledge])
+            validate_narrative(
+                [result.jd.title, *result.resume.skills, *(point.label for point in points)],
+                [entry.content for entry in knowledge],
+                [materials.jd_text, materials.resume_text],
+            )
 
         result = await self._call("profile", {"focus": focus, "anchors": [asdict(ref) for ref in refs]}, ProfileDraft, materials.model, validate)
 

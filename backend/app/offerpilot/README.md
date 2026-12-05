@@ -30,11 +30,16 @@ DEBUG 日志在模型操作前校验；不安全配置拒绝调用，不静默�
 OFFERPILOT_HOST=127.0.0.1
 OFFERPILOT_PORT=18081
 OFFERPILOT_DB_PATH=data/offerpilot.db
-OFFERPILOT_DEFAULT_MODEL=gpt-4
+OFFERPILOT_DEFAULT_MODEL=deepseek-live
 OFFERPILOT_MODEL_MAX_CONCURRENT=1
 OFFERPILOT_REQUIRE_AUTH=true
 # OFFERPILOT_API_KEY 由安全环境提供
 ```
+
+当前本地正式配置使用仓库根目录（已忽略）的 `config.yaml`：模型 alias 为
+`deepseek-live`，底层模型为 `deepseek-flash`，通过
+`deerflow.models.patched_deepseek:PatchedChatDeepSeek` 加载，输出上限为 8192 tokens。
+`api_key` 只写 `$DEEPSEEK_API_KEY` 环境变量引用，不得把真实密钥写入 YAML 或提交。
 
 启动使用 `uv run python run_offerpilot.py`，它配置安全 JSON 日志并关闭 Uvicorn
 access log。直接使用默认 Uvicorn 命令会绕过该日志配置，不是推荐部署入口。
@@ -85,7 +90,9 @@ Start 接受 config 和 materials（jd/resume 为字符串或 `{name,text}`）�
 
 生成题目后冻结该题的知识引用集合；评估只按这些引用精确解析，不根据回答重新 BM25
 检索，也不扩展到整个 coverage 集合。模型私有参考正文只存在于局部适配器上下文。
-公开叙述检查正文泄漏；未知或篡改的历史引用失败关闭。问题携带已持久化历史及本轮
+公开叙述检查正文泄漏：完整参考答案、内部 marker、来源路径及私有来源独有的分句或
+连续片段仍失败关闭；能在公开 JD/简历中定位的通用技术表述不会被误判。未知或
+篡改的历史引用失败关闭。问题携带已持久化历史及本轮
 待提交的答案/评估/决策；题目生成失败不提交答案或覆盖游标。
 
 Go 确定性策略选择 prerequisite/follow_up/advance/complete，最多根题深度二。
