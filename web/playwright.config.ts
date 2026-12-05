@@ -1,10 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
-import { assertLiveOfferPilotE2E } from './scripts/offerpilot-e2e-preflight.mjs';
+import { resolveE2ETargets } from './scripts/offerpilot-e2e-preflight.mjs';
 
-assertLiveOfferPilotE2E(process.env);
-
-const frontendPort = process.env.OFFERPILOT_E2E_FRONTEND_PORT ?? '3300';
-const frontendURL = `http://127.0.0.1:${frontendPort}`;
+const discovery = process.argv.includes('--list');
+const { frontendPort, frontendURL, backendURL } = resolveE2ETargets(process.env, discovery);
 
 export default defineConfig({
   testDir: './e2e',
@@ -12,12 +10,15 @@ export default defineConfig({
   expect: { timeout: 30_000 },
   fullyParallel: false,
   workers: 1,
-  reporter: 'list',
+  reporter: discovery ? 'list' : [[require.resolve('./scripts/offerpilot-e2e-reporter.mjs')]],
+  preserveOutput: 'never',
   use: {
     baseURL: frontendURL,
-    trace: 'retain-on-failure',
+    trace: 'off',
+    screenshot: 'off',
+    video: 'off',
   },
-  webServer: {
+  webServer: discovery ? undefined : {
     command: `npm run dev -- --hostname 127.0.0.1 --port ${frontendPort}`,
     url: frontendURL,
     timeout: 120_000,
@@ -25,6 +26,7 @@ export default defineConfig({
     env: {
       ...process.env,
       OFFERPILOT_USE_MOCK: 'false',
+      BACKEND_URL: backendURL,
     },
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],

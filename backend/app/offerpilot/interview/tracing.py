@@ -7,7 +7,7 @@ from time import monotonic
 from uuid import uuid4
 
 _sink = ContextVar("interview_trace_sink", default=None)
-_STAGES = {"request", "materials", "profile", "question", "assessment", "report", "policy", "persist"}
+_STAGES = {"request", "materials", "profile", "question", "assessment", "report", "policy", "persist", "planner"}
 
 
 @dataclass(frozen=True)

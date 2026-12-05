@@ -1,12 +1,18 @@
 """Unified speech service with provider switching (Mimo/Xunfei)."""
 
+import asyncio
+import base64
+import binascii
 import io
+import json
 import struct
 import wave
 from abc import ABC, abstractmethod
 from enum import Enum
 
 import httpx
+
+from app.offerpilot.privacy import assert_private_transport
 
 
 class SpeechTranscriptionError(Exception):
@@ -124,9 +130,9 @@ class MimoSpeechService(SpeechServiceInterface):
     def __init__(self, api_key: str, base_url: str, asr_model: str = None, tts_model: str = None, tts_voice: str = None):
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
-        self.asr_model = asr_model or "whisper-1"
-        self.tts_model = tts_model or "tts-1"
-        self.default_voice = tts_voice or "alloy"
+        self.asr_model = asr_model or "mimo-v2.5-asr"
+        self.tts_model = tts_model or "mimo-v2.5-tts"
+        self.default_voice = tts_voice or "mimo_default"
 
     async def transcribe(
         self,
@@ -137,54 +143,63 @@ class MimoSpeechService(SpeechServiceInterface):
     ) -> str:
         """Transcribe audio using Mimo ASR."""
         mime = _normalized_audio_mime(format, filename)
-        upload_name = filename or ("audio.mp3" if mime == "audio/mpeg" else "audio.wav")
-        try:
-            async with httpx.AsyncClient(timeout=60.0) as client:
-                files = {"file": (upload_name, audio_data, mime)}
-                data = {"model": self.asr_model, "language": language}
-                headers = {"Authorization": f"Bearer {self.api_key}"}
-                response = await client.post(
-                    f"{self.base_url}/v1/audio/transcriptions",
-                    files=files,
-                    data=data,
-                    headers=headers,
-                )
-        except httpx.RequestError:
-            raise ProviderUnavailableError("speech provider is temporarily unavailable") from None
+        payload = {
+            "model": self.asr_model,
+            "messages": [{"role": "user", "content": [{"type": "input_audio", "input_audio": {"data": f"data:{mime};base64," + base64.b64encode(audio_data).decode()}}]}],
+            "asr_options": {"language": language},
+        }
+        for attempt in range(3):
+            try:
+                return _mimo_transcript(await self._post(payload))
+            except ProviderUnavailableError:
+                if attempt == 2:
+                    raise
+                await asyncio.sleep(0.1 * 2**attempt)
 
-        if response.status_code >= 400:
-            if response.status_code in {408, 429} or response.status_code >= 500:
-                raise ProviderUnavailableError("speech provider is temporarily unavailable")
-            raise ProviderRejectedError(response.status_code)
+    async def _post(self, payload: dict) -> object:
         try:
-            result = response.json()
+            assert_private_transport()
+            async with httpx.AsyncClient(timeout=60.0, trust_env=False) as client:
+                headers = {"Authorization": f"Bearer {self.api_key}", "api-key": self.api_key, "Content-Type": "application/json", "Accept-Encoding": "identity"}
+                async with client.stream("POST", f"{self.base_url}/chat/completions", json=payload, headers=headers) as response:
+                    if not 200 <= response.status_code < 300:
+                        if response.status_code in {408, 429} or response.status_code >= 500:
+                            raise ProviderUnavailableError("speech provider is temporarily unavailable")
+                        raise ProviderRejectedError(response.status_code)
+                    if response.headers.get("content-encoding", "identity").lower() != "identity":
+                        raise ValueError
+                    length = response.headers.get("content-length")
+                    if length is not None and int(length) > 32 << 20:
+                        raise ValueError
+                    data = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        if len(data) + len(chunk) > 32 << 20:
+                            raise ValueError
+                        data.extend(chunk)
+                    return json.loads(data)
+        except (httpx.RequestError, RuntimeError):
+            raise ProviderUnavailableError("speech provider is temporarily unavailable") from None
         except (ValueError, TypeError):
             raise InvalidSpeechResponseError("speech provider returned an invalid response") from None
-        return _mimo_transcript(result)
 
     async def synthesize(self, text: str, voice: str | None = None, **kwargs) -> bytes:
         """Synthesize speech using Mimo TTS."""
-        output_format = kwargs.get("format") or "mp3"
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            payload = {
-                "model": self.tts_model,
-                "input": text,
-                "voice": voice or self.default_voice,
-                "response_format": output_format,
-            }
-            headers = {
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json",
-            }
-
-            response = await client.post(
-                f"{self.base_url}/v1/audio/speech",
-                json=payload,
-                headers=headers,
-            )
-
-            response.raise_for_status()
-            return response.content
+        output_format = kwargs.get("format") or "wav"
+        if output_format not in {"wav", "mp3"} or not text.strip():
+            raise UnsupportedAudioError("unsupported audio format")
+        payload = {
+            "model": self.tts_model,
+            "messages": [{"role": "user", "content": "用自然、清晰、适合中文面试反馈的语气朗读。"}, {"role": "assistant", "content": text}],
+            "audio": {"format": output_format, "voice": voice or self.default_voice},
+        }
+        result = await self._post(payload)
+        try:
+            data = base64.b64decode(result["choices"][0]["message"]["audio"]["data"], validate=True)
+            if not data:
+                raise ValueError
+            return data
+        except (KeyError, IndexError, TypeError, ValueError, binascii.Error):
+            raise InvalidSpeechResponseError("speech provider returned an invalid response") from None
 
 
 class XunfeiSpeechService(SpeechServiceInterface):
@@ -219,6 +234,8 @@ class XunfeiSpeechService(SpeechServiceInterface):
                 sample_width = wav.getsampwidth()
                 framerate = wav.getframerate()
                 frames = wav.readframes(wav.getnframes())
+                if channels not in {1, 2} or sample_width != 2 or not frames or framerate <= 0:
+                    raise ValueError
 
                 # Convert to mono if stereo
                 if channels == 2:
@@ -238,9 +255,8 @@ class XunfeiSpeechService(SpeechServiceInterface):
                         frames = struct.pack(f"<{len(resampled)}h", *resampled)
 
                 return frames
-        except Exception:
-            # If it's not a WAV or conversion fails, assume it's already PCM
-            return audio_data
+        except (wave.Error, EOFError, ValueError, struct.error):
+            raise UnsupportedAudioError("unsupported audio format") from None
 
     async def transcribe(
         self,
@@ -293,7 +309,16 @@ class XunfeiSpeechService(SpeechServiceInterface):
         volume = kwargs.get("volume", 50)
         pitch = kwargs.get("pitch", 50)
 
-        return await self.tts.synthesize(text, voice, speed, volume, pitch)
+        pcm = await self.tts.synthesize(text, voice, speed, volume, pitch)
+        if not pcm or len(pcm) % 2:
+            raise InvalidSpeechResponseError("speech provider returned an invalid response")
+        output = io.BytesIO()
+        with wave.open(output, "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(16000)
+            wav.writeframes(pcm)
+        return output.getvalue()
 
 
 class SpeechServiceFactory:

@@ -18,6 +18,7 @@ from langsmith.utils import tracing_is_enabled
 from pydantic import BaseModel, ValidationError
 
 from app.offerpilot.config.settings import get_settings
+from app.offerpilot.privacy import assert_private_transport
 from deerflow.config import get_app_config, get_tracing_config
 from deerflow.config.model_config import ModelConfig
 from deerflow.models.factory import create_chat_model
@@ -94,6 +95,7 @@ class OfferPilotModelGateway:
         callbacks: collectors and integrations can auto-install handlers there.
         """
         try:
+            assert_private_transport()
             unsafe = (
                 any(env_var_is_set(name) for name in ("LANGSMITH_TRACING", "LANGSMITH_TRACING_V2", "LANGCHAIN_TRACING_V2", "LANGCHAIN_TRACING", "LANGCHAIN_HANDLER"))
                 or get_debug()

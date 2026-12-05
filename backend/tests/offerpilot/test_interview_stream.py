@@ -39,6 +39,21 @@ def test_interview_stream_reads_body_before_streaming(offerpilot_app):
     assert all({"id", "stage", "label", "status", "at"} <= trace.keys() for trace in traces)
 
 
+def test_stream_includes_safe_semantic_planner_progress(offerpilot_app):
+    from app.offerpilot.interview.tracing import span
+
+    class Planned(Actions):
+        async def start(self, request):
+            with span("planner"):
+                return await super().start(request)
+
+    install(offerpilot_app, Planned())
+    lines = envelopes(asyncio.run(post(offerpilot_app, {"action": "start"})))
+    traces = [item["trace"] for item in lines if item["type"] == "trace" and item["trace"]["stage"] == "planner"]
+    assert [trace["status"] for trace in traces] == ["queued", "running", "completed"]
+    assert all(trace["label"] == "Plan interview coverage" for trace in traces)
+
+
 @pytest.mark.parametrize(
     "code,status", [(ErrorCode.VALIDATION, 400), (ErrorCode.NOT_FOUND, 404), (ErrorCode.CONFLICT, 409), (ErrorCode.INVALID_STATE, 409), (ErrorCode.GROUNDING, 422), (ErrorCode.UNAVAILABLE, 503), (ErrorCode.INTERNAL, 500)]
 )

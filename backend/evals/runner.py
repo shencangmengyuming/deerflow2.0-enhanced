@@ -6,16 +6,8 @@ Intentionally has no dependency on the production interview service or any model
 """
 
 import hashlib
-import json
-import re
-from typing import Dict, List, Set, Tuple, Optional
-from dataclasses import asdict
 
-from .schema import (
-    Corpus, Case, Question, Evidence, PublicText,
-    Report, Metrics, CaseResult, MetricFailure, PrivacyFinding,
-    Thresholds
-)
+from .schema import Case, CaseResult, Corpus, Evidence, MetricFailure, Metrics, PrivacyFinding, Report, Thresholds
 
 # Constants
 CORPUS_SCHEMA_VERSION = "1.0.0"
@@ -27,16 +19,10 @@ VALID_KINDS = {"knowledge", "project", "behavioral", "follow_up", "prerequisite"
 VALID_DIFFICULTIES = {"easy", "medium", "hard"}
 VALID_EVIDENCE_KINDS = {"jd", "resume", "knowledge"}
 
-STANDARD_PRIVACY_MARKERS = [
-    "参考内容", "参考答案", "reference content", "reference answer"
-]
+STANDARD_PRIVACY_MARKERS = ["参考内容", "参考答案", "reference content", "reference answer"]
 
 # Mode conformance rules
-MODE_CONFORMANCE_RULES = {
-    "knowledge": {"knowledge", "follow_up"},
-    "projects": {"project", "behavioral", "follow_up"},
-    "mixed": {"knowledge", "project", "behavioral", "follow_up"}
-}
+MODE_CONFORMANCE_RULES = {"knowledge": {"knowledge", "follow_up"}, "projects": {"project", "behavioral", "follow_up"}, "mixed": {"knowledge", "project", "behavioral", "follow_up"}}
 
 
 class EvalRunner:
@@ -51,23 +37,15 @@ class EvalRunner:
         """Run evaluation on corpus."""
         self._validate_corpus(corpus)
 
-        report = Report(
-            schemaVersion=REPORT_SCHEMA_VERSION,
-            corpusVersion=corpus.corpusVersion,
-            passed=False,
-            thresholds=self.thresholds,
-            metrics=Metrics(),
-            cases=[],
-            failures=[]
-        )
+        report = Report(schemaVersion=REPORT_SCHEMA_VERSION, corpusVersion=corpus.corpusVersion, passed=False, thresholds=self.thresholds, metrics=Metrics(), cases=[], failures=[])
 
         metrics = report.metrics
         metrics.caseCount = len(corpus.cases)
 
-        covered_modes: Set[str] = set()
-        covered_seniorities: Set[str] = set()
-        covered_pairs: Set[str] = set()
-        seen_questions: Dict[str, str] = {}  # normalized -> case_id
+        covered_modes: set[str] = set()
+        covered_seniorities: set[str] = set()
+        covered_pairs: set[str] = set()
+        seen_questions: dict[str, str] = {}  # normalized -> case_id
 
         # Evaluate each case
         for case in corpus.cases:
@@ -78,38 +56,19 @@ class EvalRunner:
             covered_pairs.add(self._pair_key(case.mode, case.seniority))
 
         # Calculate rates
-        metrics.duplicateQuestionRate = self._ratio(
-            metrics.duplicateQuestionCount, metrics.questionCount
-        )
-        metrics.evidenceValidityRate = self._ratio(
-            metrics.validEvidenceQuestionCount, metrics.evidenceQuestionCount
-        )
+        metrics.duplicateQuestionRate = self._ratio(metrics.duplicateQuestionCount, metrics.questionCount)
+        metrics.evidenceValidityRate = self._ratio(metrics.validEvidenceQuestionCount, metrics.evidenceQuestionCount)
 
         # Coverage
-        metrics.coveredModes, metrics.modeCoverageRate = self._coverage(
-            corpus.requiredCoverage.modes, covered_modes
-        )
-        metrics.coveredSeniorities, metrics.seniorityCoverageRate = self._coverage(
-            corpus.requiredCoverage.seniorities, covered_seniorities
-        )
+        metrics.coveredModes, metrics.modeCoverageRate = self._coverage(corpus.requiredCoverage.modes, covered_modes)
+        metrics.coveredSeniorities, metrics.seniorityCoverageRate = self._coverage(corpus.requiredCoverage.seniorities, covered_seniorities)
 
         # Mode-seniority pairs
-        required_pairs = [
-            self._pair_key(mode, seniority)
-            for mode in corpus.requiredCoverage.modes
-            for seniority in corpus.requiredCoverage.seniorities
-        ]
-        metrics.coveredModeSeniorityPairs, metrics.modeSeniorityCoverageRate = self._coverage(
-            required_pairs, covered_pairs
-        )
+        required_pairs = [self._pair_key(mode, seniority) for mode in corpus.requiredCoverage.modes for seniority in corpus.requiredCoverage.seniorities]
+        metrics.coveredModeSeniorityPairs, metrics.modeSeniorityCoverageRate = self._coverage(required_pairs, covered_pairs)
 
-        metrics.modeConformanceRate = self._ratio(
-            metrics.modeConformantCaseCount, metrics.caseCount
-        )
-        metrics.privacyLeakFreeRate = self._ratio(
-            metrics.privacyFieldCount - metrics.privacyFieldsWithHits,
-            metrics.privacyFieldCount
-        )
+        metrics.modeConformanceRate = self._ratio(metrics.modeConformantCaseCount, metrics.caseCount)
+        metrics.privacyLeakFreeRate = self._ratio(metrics.privacyFieldCount - metrics.privacyFieldsWithHits, metrics.privacyFieldCount)
 
         # Check threshold failures
         report.failures = self._threshold_failures(metrics, self.thresholds)
@@ -117,25 +76,12 @@ class EvalRunner:
 
         return report
 
-    def _evaluate_case(
-        self,
-        case: Case,
-        metrics: Metrics,
-        seen_questions: Dict[str, str]
-    ) -> CaseResult:
+    def _evaluate_case(self, case: Case, metrics: Metrics, seen_questions: dict[str, str]) -> CaseResult:
         """Evaluate a single case."""
-        result = CaseResult(
-            id=case.id,
-            mode=case.mode,
-            seniority=case.seniority,
-            questionCount=len(case.questions),
-            duplicateQuestions=[],
-            modeConformant=True,
-            privacyFindings=[]
-        )
+        result = CaseResult(id=case.id, mode=case.mode, seniority=case.seniority, questionCount=len(case.questions), duplicateQuestions=[], modeConformant=True, privacyFindings=[])
 
         # Build evidence catalog
-        evidence_map: Dict[str, Evidence] = {e.id: e for e in case.evidenceCatalog}
+        evidence_map: dict[str, Evidence] = {e.id: e for e in case.evidenceCatalog}
 
         # Check questions
         question_kinds = set()
@@ -211,7 +157,7 @@ class EvalRunner:
 
         return result
 
-    def _check_privacy(self, text: str, markers: List[str], field_path: str) -> List[PrivacyFinding]:
+    def _check_privacy(self, text: str, markers: list[str], field_path: str) -> list[PrivacyFinding]:
         """Check for privacy marker leaks."""
         findings = []
         normalized_text = self._normalize_comparable(text)
@@ -220,17 +166,14 @@ class EvalRunner:
             normalized_marker = self._normalize_comparable(marker)
             if normalized_marker and normalized_marker in normalized_text:
                 fingerprint = self._short_fingerprint(marker)
-                findings.append(PrivacyFinding(
-                    fieldPath=field_path,
-                    markerFingerprint=fingerprint
-                ))
+                findings.append(PrivacyFinding(fieldPath=field_path, markerFingerprint=fingerprint))
 
         return findings
 
     @staticmethod
     def _short_fingerprint(text: str) -> str:
         """Generate SHA-256 fingerprint (first 16 chars)."""
-        hash_bytes = hashlib.sha256(text.encode('utf-8')).digest()
+        hash_bytes = hashlib.sha256(text.encode("utf-8")).digest()
         return hash_bytes.hex()[:16]
 
     @staticmethod
@@ -248,7 +191,7 @@ class EvalRunner:
     def _normalize_comparable(text: str) -> str:
         """Normalize text for comparison (lowercase, no punct/space)."""
         # Remove punctuation and whitespace, lowercase
-        return ''.join(c.lower() for c in text if c.isalnum())
+        return "".join(c.lower() for c in text if c.isalnum())
 
     @staticmethod
     def _pair_key(mode: str, seniority: str) -> str:
@@ -263,7 +206,7 @@ class EvalRunner:
         return numerator / denominator
 
     @staticmethod
-    def _coverage(required: List[str], covered: Set[str]) -> Tuple[List[str], float]:
+    def _coverage(required: list[str], covered: set[str]) -> tuple[list[str], float]:
         """Calculate coverage."""
         covered_list = sorted(list(covered))
         if not required:
@@ -272,49 +215,28 @@ class EvalRunner:
         return covered_list, rate
 
     @staticmethod
-    def _threshold_failures(metrics: Metrics, thresholds: Thresholds) -> List[MetricFailure]:
+    def _threshold_failures(metrics: Metrics, thresholds: Thresholds) -> list[MetricFailure]:
         """Check for threshold failures."""
         failures = []
 
         checks = [
-            ("duplicateQuestionRate", metrics.duplicateQuestionRate,
-             thresholds.maxDuplicateQuestionRate, "<="),
-            ("evidenceValidityRate", metrics.evidenceValidityRate,
-             thresholds.minEvidenceValidityRate, ">="),
-            ("modeCoverageRate", metrics.modeCoverageRate,
-             thresholds.minModeCoverageRate, ">="),
-            ("seniorityCoverageRate", metrics.seniorityCoverageRate,
-             thresholds.minSeniorityCoverageRate, ">="),
-            ("modeSeniorityCoverageRate", metrics.modeSeniorityCoverageRate,
-             thresholds.minModeSeniorityCoverageRate, ">="),
-            ("modeConformanceRate", metrics.modeConformanceRate,
-             thresholds.minModeConformanceRate, ">="),
+            ("duplicateQuestionRate", metrics.duplicateQuestionRate, thresholds.maxDuplicateQuestionRate, "<="),
+            ("evidenceValidityRate", metrics.evidenceValidityRate, thresholds.minEvidenceValidityRate, ">="),
+            ("modeCoverageRate", metrics.modeCoverageRate, thresholds.minModeCoverageRate, ">="),
+            ("seniorityCoverageRate", metrics.seniorityCoverageRate, thresholds.minSeniorityCoverageRate, ">="),
+            ("modeSeniorityCoverageRate", metrics.modeSeniorityCoverageRate, thresholds.minModeSeniorityCoverageRate, ">="),
+            ("modeConformanceRate", metrics.modeConformanceRate, thresholds.minModeConformanceRate, ">="),
         ]
 
         for metric_name, actual, threshold, op in checks:
             if op == "<=" and actual > threshold:
-                failures.append(MetricFailure(
-                    metric=metric_name,
-                    expected=f"<= {threshold}",
-                    actual=str(actual),
-                    threshold=threshold
-                ))
+                failures.append(MetricFailure(metric=metric_name, expected=f"<= {threshold}", actual=str(actual), threshold=threshold))
             elif op == ">=" and actual < threshold:
-                failures.append(MetricFailure(
-                    metric=metric_name,
-                    expected=f">= {threshold}",
-                    actual=str(actual),
-                    threshold=threshold
-                ))
+                failures.append(MetricFailure(metric=metric_name, expected=f">= {threshold}", actual=str(actual), threshold=threshold))
 
         # Privacy marker hits (integer check)
         if metrics.privacyMarkerHitCount > thresholds.maxPrivacyMarkerHits:
-            failures.append(MetricFailure(
-                metric="privacyMarkerHitCount",
-                expected=f"<= {thresholds.maxPrivacyMarkerHits}",
-                actual=str(metrics.privacyMarkerHitCount),
-                threshold=float(thresholds.maxPrivacyMarkerHits)
-            ))
+            failures.append(MetricFailure(metric="privacyMarkerHitCount", expected=f"<= {thresholds.maxPrivacyMarkerHits}", actual=str(metrics.privacyMarkerHitCount), threshold=float(thresholds.maxPrivacyMarkerHits)))
 
         return failures
 

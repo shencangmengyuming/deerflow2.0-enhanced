@@ -182,8 +182,9 @@ def test_recovery_leaves_an_unfinished_asgi_stream_for_server_to_close(caplog):
         raise RuntimeError("private unfinished stream credential")
 
     messages, closed = run_at_uvicorn_boundary(PrivacyRecoveryMiddleware(partial_stream), "/test/partial")
+    assert dict(messages[0]["headers"])[b"cache-control"] == b"no-store"
     assert messages == [
-        {"type": "http.response.start", "status": 200, "headers": []},
+        {"type": "http.response.start", "status": 200, "headers": messages[0]["headers"]},
         {"type": "http.response.body", "body": b"partial", "more_body": True},
     ]
     assert closed == [True]

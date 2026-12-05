@@ -144,7 +144,7 @@ def test_lifespan_initializes_one_gateway_and_real_local_services(lifecycle_setu
         assert services.speech_service is None
         assert client.get("/health/ready").status_code == 503
         assert client.post("/api/session").status_code == 200
-        assert client.get("/api/knowledge/entries").json() == {"entries": [], "total": 0}
+        assert client.get("/api/knowledge/entries").status_code == 404
         assert client.get("/health").json()["speechConfigured"] is False
         assert client.get("/health").json()["resumeDiagnosticianConfigured"] is True
         assert client.get("/health").json()["matcherConfigured"] is True

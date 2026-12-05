@@ -15,6 +15,7 @@ from app.offerpilot.domain.interview.entities import (
 )
 from app.offerpilot.domain.interview.errors import (
     invalid_state_error,
+    unavailable_error,
     validation_error,
 )
 from app.offerpilot.domain.interview.policy import (
@@ -47,12 +48,14 @@ class InterviewService:
         answer_assessor: AnswerAssessor,
         report_generator: ReportGenerator,
         id_generator,
+        coverage_planner=None,
     ):
         self.profile_builder = profile_builder
         self.question_generator = question_generator
         self.answer_assessor = answer_assessor
         self.report_generator = report_generator
         self.id_generator = id_generator
+        self.coverage_planner = coverage_planner
 
     async def start(
         self,
@@ -135,6 +138,12 @@ class InterviewService:
         next_question = None
         if decision.action != PolicyAction.COMPLETE:
             pending_record = AnswerRecord(session.current_question, answer, assessment, datetime.utcnow(), decision)
+            if decision.action == PolicyAction.ADVANCE:
+                if self.coverage_planner is None:
+                    raise unavailable_error("Interview coverage planner is unavailable")
+                selection = await self.coverage_planner.plan(replace(session, answers=[*session.answers, pending_record]))
+                decision = replace(decision, coverage_point_id=selection.coverage_point_id, reason=selection.reason)
+                pending_record.decision = decision
             next_question = await self._generate_question(
                 session=session,
                 decision=decision,
@@ -163,13 +172,12 @@ class InterviewService:
         """Generate question based on policy decision."""
         # Select coverage point
         next_cursor = session.coverage_cursor
-        if decision.action == PolicyAction.INITIAL or decision.action == PolicyAction.ADVANCE:
-            if session.coverage_cursor >= len(session.profile.coverage):
-                # Wrap around or use last coverage point
-                coverage_point_id = session.profile.coverage[-1].id if session.profile.coverage else "general"
-            else:
-                coverage_point_id = session.profile.coverage[session.coverage_cursor].id
-                next_cursor += 1
+        if decision.action in {PolicyAction.INITIAL, PolicyAction.ADVANCE}:
+            coverage_point_id = decision.coverage_point_id
+            position = next((i for i, point in enumerate(session.profile.coverage) if point.id == coverage_point_id), None)
+            if position is None:
+                raise unavailable_error("Interview coverage target is invalid")
+            next_cursor = position + 1
         else:
             # Follow-up or prerequisite on same coverage point
             coverage_point_id = session.current_question.coverage_point_id if session.current_question else session.profile.coverage[0].id

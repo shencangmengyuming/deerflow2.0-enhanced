@@ -107,10 +107,6 @@ class InterviewUseCases:
                 materials.resume_text = resume.get("text", "")
                 materials.resume_name = resume.get("name", "")
 
-        # Validate
-        if not materials.jd_text and not materials.resume_text:
-            raise validation_error("materials", "JD or resume is required")
-
         # Start interview
         client_session_id = request.client_session_id or ""
         model = (request.model or "").strip() or self.default_model
@@ -379,15 +375,22 @@ class InterviewUseCases:
         return {"interviewId": session.id, "events": events, "nextSequence": events[-1]["sequence"] if events else after}
 
     async def report(self, request: ReportRequest) -> ReportResponse:
-        """Generate report."""
-        # Load session
-        session = await self.repository.load(request.interview_id)
-
-        # Generate report
-        report = await self.service.report(session)
-
-        return ReportResponse(
-            interview_id=session.id,
-            state="completed",
-            report=map_report_to_dict(session.id, report),
-        )
+        """Publish one versioned report; competing instances return the CAS winner."""
+        lock = await self._get_session_lock(request.interview_id)
+        async with lock:
+            session = await self.repository.load(request.interview_id)
+            if session.report is None:
+                expected = session.version
+                report = await self.service.report(session)
+                session.report = map_report_to_dict(session.id, report)
+                session.version += 1
+                try:
+                    await self.repository.save(session, expected)
+                except DomainError as error:
+                    if error.http_status != 409:
+                        raise
+                    latest = await self.repository.load(session.id)
+                    if latest.report is None:
+                        raise
+                    session = latest
+            return ReportResponse(session.id, "completed", session.report)

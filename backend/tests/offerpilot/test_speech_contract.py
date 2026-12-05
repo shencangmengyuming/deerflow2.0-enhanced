@@ -1,6 +1,9 @@
 """Go-compatible speech HTTP contracts without external provider calls."""
 
 import asyncio
+import base64
+import io
+import wave
 from dataclasses import replace
 
 import httpx
@@ -14,6 +17,16 @@ from app.offerpilot.infrastructure.speech.speech_service import (
     ProviderUnavailableError,
     UnsupportedAudioError,
 )
+
+from .speech_fakes import StreamClient
+
+
+def valid_wave():
+    output = io.BytesIO()
+    with wave.open(output, "wb") as wav:
+        wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        wav.writeframes(b"\x00\x00" * 32)
+    return output.getvalue()
 
 
 class FakeSpeech:
@@ -137,7 +150,7 @@ def test_mimo_tts_passes_requested_format_to_provider(monkeypatch):
 
     captured = {}
 
-    class Client:
+    class Client(StreamClient):
         async def __aenter__(self):
             return self
 
@@ -146,7 +159,7 @@ def test_mimo_tts_passes_requested_format_to_provider(monkeypatch):
 
         async def post(self, url, *, json, headers):
             captured.update({"url": url, "json": json, "headers": headers})
-            return httpx.Response(200, content=b"mp3", request=httpx.Request("POST", url))
+            return httpx.Response(200, json={"choices": [{"message": {"audio": {"data": "bXAz"}}}]}, request=httpx.Request("POST", url))
 
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: Client())
     service = MimoSpeechService("secret", "https://speech.example")
@@ -154,7 +167,7 @@ def test_mimo_tts_passes_requested_format_to_provider(monkeypatch):
     audio = asyncio.run(service.synthesize("问题", "voice-a", format="mp3"))
 
     assert audio == b"mp3"
-    assert captured["json"]["response_format"] == "mp3"
+    assert captured["json"]["audio"]["format"] == "mp3"
 
 
 def test_transcribe_accepts_raw_audio(speech_client):
@@ -189,15 +202,15 @@ def test_mimo_transcribe_normalizes_weak_or_missing_mime_from_filename(
 
     captured = {}
 
-    class Client:
+    class Client(StreamClient):
         async def __aenter__(self):
             return self
 
         async def __aexit__(self, *args):
             return None
 
-        async def post(self, url, *, files, data, headers):
-            captured.update({"url": url, "files": files, "data": data, "headers": headers})
+        async def post(self, url, *, json, headers):
+            captured.update({"url": url, "json": json, "headers": headers})
             return httpx.Response(
                 200,
                 json={"text": "转写结果"},
@@ -217,7 +230,7 @@ def test_mimo_transcribe_normalizes_weak_or_missing_mime_from_filename(
     )
 
     assert text == "转写结果"
-    assert captured["files"] == {"file": (filename, b"audio", expected_mime)}
+    assert captured["json"]["messages"][0]["content"][0]["input_audio"]["data"] == f"data:{expected_mime};base64," + base64.b64encode(b"audio").decode()
 
 
 def test_mimo_transcribe_rejects_unsupported_audio_before_provider_work(monkeypatch):
@@ -225,7 +238,7 @@ def test_mimo_transcribe_rejects_unsupported_audio_before_provider_work(monkeypa
 
     provider_called = False
 
-    class Client:
+    class Client(StreamClient):
         async def __aenter__(self):
             nonlocal provider_called
             provider_called = True
@@ -340,7 +353,7 @@ def test_mimo_transcribe_rejects_empty_or_invalid_provider_response(monkeypatch)
         ]
     )
 
-    class Client:
+    class Client(StreamClient):
         async def __aenter__(self):
             return self
 
@@ -363,7 +376,7 @@ def test_mimo_transcribe_rejects_empty_or_invalid_provider_response(monkeypatch)
 def test_mimo_transcribe_treats_valid_response_without_usable_text_as_empty(monkeypatch, payload):
     from app.offerpilot.infrastructure.speech.speech_service import MimoSpeechService
 
-    class Client:
+    class Client(StreamClient):
         async def __aenter__(self):
             return self
 
@@ -390,7 +403,7 @@ def test_mimo_transcribe_treats_valid_response_without_usable_text_as_empty(monk
 def test_mimo_transcribe_uses_go_choices_content_fallback(monkeypatch, content, expected):
     from app.offerpilot.infrastructure.speech.speech_service import MimoSpeechService
 
-    class Client:
+    class Client(StreamClient):
         async def __aenter__(self):
             return self
 
@@ -414,7 +427,7 @@ def test_mimo_transcribe_uses_go_choices_content_fallback(monkeypatch, content, 
 def test_mimo_transcribe_rejects_malformed_response_shape(monkeypatch, payload):
     from app.offerpilot.infrastructure.speech.speech_service import MimoSpeechService
 
-    class Client:
+    class Client(StreamClient):
         async def __aenter__(self):
             return self
 
@@ -445,7 +458,7 @@ def test_mimo_transcribe_raises_sanitized_typed_http_failures(monkeypatch, statu
 
     private = "https://provider.example?api-key=private-secret"
 
-    class Client:
+    class Client(StreamClient):
         async def __aenter__(self):
             return self
 
@@ -507,7 +520,7 @@ def test_xunfei_transcribe_normalizes_all_provider_outcomes(
     monkeypatch.setattr(service.asr, "transcribe", transcribe)
 
     with pytest.raises(expected_type) as caught:
-        asyncio.run(service.transcribe(b"audio", filename="answer.wav"))
+        asyncio.run(service.transcribe(valid_wave(), filename="answer.wav"))
 
     if expected_status is not None:
         assert caught.value.status_code == expected_status
@@ -532,7 +545,7 @@ def test_xunfei_empty_transcript_uses_public_legacy_route_envelope(speech_client
 
     response = client.post(
         "/api/transcribe",
-        content=b"audio",
+        content=valid_wave(),
         headers={"Content-Type": "audio/wav", "X-File-Name": "answer.wav"},
     )
 

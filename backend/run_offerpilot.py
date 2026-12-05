@@ -6,19 +6,14 @@ import logging
 import uvicorn
 
 from app.offerpilot.config.settings import get_settings
-
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    datefmt="%Y-%m-%d %H:%M:%S",
-)
+from app.offerpilot.privacy import configure_runtime_logging
 
 logger = logging.getLogger(__name__)
 
 
 def main():
     """Run OfferPilot API server."""
+    configure_runtime_logging()
     try:
         settings = get_settings()
     except Exception:
@@ -37,6 +32,8 @@ def main():
         port=settings.offerpilot_port,
         reload=False,
         log_level="info",
+        access_log=False,
+        log_config=None,
     )
 
 

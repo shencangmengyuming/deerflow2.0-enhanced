@@ -26,11 +26,11 @@ class OfferPilotSettings(BaseSettings):
 
     # Mimo Speech (default)
     mimo_api_key: str = ""
-    mimo_base_url: str = "https://api.mimo.ai"
-    mimo_asr_model: str = "whisper-1"
+    mimo_base_url: str = "https://api.xiaomimimo.com/v1"
+    mimo_asr_model: str = "mimo-v2.5-asr"
     mimo_asr_language: str = "auto"
-    mimo_tts_model: str = "tts-1"
-    mimo_tts_voice: str = "alloy"
+    mimo_tts_model: str = "mimo-v2.5-tts"
+    mimo_tts_voice: str = "mimo_default"
 
     # Xunfei Speech (iFlytek)
     xunfei_app_id: str = ""

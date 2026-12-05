@@ -12,12 +12,10 @@ from app.offerpilot.api.dependencies import OfferPilotServices
 from app.offerpilot.api.errors import PrivacyRecoveryMiddleware, install_exception_handlers
 from app.offerpilot.api.middleware.middleware import (
     AuthMiddleware,
-    LoggingMiddleware,
     OriginPolicyMiddleware,
-    RequestIDMiddleware,
     SecurityHeadersMiddleware,
 )
-from app.offerpilot.api.routers import auxiliary, health, interview, knowledge, session, speech
+from app.offerpilot.api.routers import auxiliary, health, interview, session, speech
 from app.offerpilot.application.use_cases import InterviewUseCases
 from app.offerpilot.chat import ChatService
 from app.offerpilot.config.settings import OfferPilotSettings, get_settings
@@ -29,7 +27,7 @@ from app.offerpilot.infrastructure.knowledge import InterviewKnowledgeRetriever,
 from app.offerpilot.infrastructure.persistence.commands import CommandRepository
 from app.offerpilot.infrastructure.persistence.sqlite_store import SQLiteInterviewStore
 from app.offerpilot.infrastructure.speech.speech_service import SpeechProvider, SpeechServiceFactory, SpeechServiceInterface
-from app.offerpilot.interview import AnswerAssessor, ProfileBuilder, QuestionGenerator, ReportGenerator
+from app.offerpilot.interview import AnswerAssessor, CoveragePlanner, ProfileBuilder, QuestionGenerator, ReportGenerator
 from app.offerpilot.interview.ids import IDGenerator
 from app.offerpilot.job_match import ResumeMatcher
 from app.offerpilot.model_gateway import OfferPilotModelGateway
@@ -137,7 +135,7 @@ async def lifespan(app: FastAPI):
             answer_assessor = AnswerAssessor(gateway, knowledge_retriever)
             report_generator = ReportGenerator(gateway, database, retriever=knowledge_retriever)
             id_generator = IDGenerator()
-            interview_service = InterviewService(profile_builder, question_generator, answer_assessor, report_generator, id_generator)
+            interview_service = InterviewService(profile_builder, question_generator, answer_assessor, report_generator, id_generator, CoveragePlanner(gateway))
             interview_use_cases = InterviewUseCases(interview_service, database, command_repository, id_generator, default_model=settings.offerpilot_default_model, knowledge_retriever=knowledge_retriever)
             services = OfferPilotServices(
                 settings=settings,
@@ -202,14 +200,11 @@ def create_app() -> FastAPI:
     )
     app.add_middleware(OriginPolicyMiddleware, allowed_origins=settings.offerpilot_allowed_origins)
     app.add_middleware(SecurityHeadersMiddleware)
-    app.add_middleware(LoggingMiddleware)
-    app.add_middleware(RequestIDMiddleware)
     # Keep recovery outside all user middleware, including streaming failures.
     app.add_middleware(PrivacyRecoveryMiddleware)
     app.include_router(health.router)
     app.include_router(session.router, prefix="/api")
     app.include_router(speech.router, prefix="/api")
-    app.include_router(knowledge.router, prefix="/api")
     app.include_router(interview.router, prefix="/api")
     app.include_router(auxiliary.router, prefix="/api")
     return app
@@ -222,4 +217,7 @@ if __name__ == "__main__":
     import uvicorn
 
     settings = get_settings()
-    uvicorn.run("app.offerpilot.api.app:app", host=settings.offerpilot_host, port=settings.offerpilot_port, reload=True)
+    from app.offerpilot.privacy import configure_runtime_logging
+
+    configure_runtime_logging()
+    uvicorn.run("app.offerpilot.api.app:app", host=settings.offerpilot_host, port=settings.offerpilot_port, reload=False, access_log=False, log_config=None)

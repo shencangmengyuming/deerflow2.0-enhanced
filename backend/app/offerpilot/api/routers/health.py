@@ -12,11 +12,15 @@ VERSION = "0.4.2"
 
 @router.get("/health")
 async def health(services: OfferPilotServices = Depends(get_services)):
+    return health_payload(services, "ok")
+
+
+def health_payload(services: OfferPilotServices, status: str):
     """Health check endpoint."""
     ready = services.ready
 
     return {
-        "status": "ok",
+        "status": status,
         "service": "offerpilot-python",
         "version": VERSION,
         "live": True,
@@ -33,14 +37,9 @@ async def health(services: OfferPilotServices = Depends(get_services)):
 
 
 @router.get("/health/live")
-async def liveness():
+async def liveness(services: OfferPilotServices = Depends(get_services)):
     """Liveness probe."""
-    return {
-        "status": "live",
-        "service": "offerpilot-python",
-        "version": VERSION,
-        "live": True,
-    }
+    return health_payload(services, "live")
 
 
 @router.get("/health/ready")
@@ -49,10 +48,5 @@ async def readiness(services: OfferPilotServices = Depends(get_services)):
     ready = services.ready
     return JSONResponse(
         status_code=200 if ready else 503,
-        content={
-            "status": "ready" if ready else "not_ready",
-            "service": "offerpilot-python",
-            "version": VERSION,
-            "ready": ready,
-        },
+        content=health_payload(services, "ready" if ready else "not_ready"),
     )

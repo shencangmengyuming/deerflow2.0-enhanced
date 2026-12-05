@@ -693,6 +693,8 @@ def test_followup_context_contains_latest_answer_assessment_and_does_not_apply_o
     def respond(role, context):
         if role == "ProfileDraft":
             return profile_response(context)
+        if role == "CoverageSelection":
+            return {"coverage_point_id": "coverage-1", "reason": "Only candidate", "signals": ["coverage"]}
         if role == "AssessmentDraft":
             return dict(
                 correctness=4,
@@ -723,6 +725,9 @@ def test_followup_context_contains_latest_answer_assessment_and_does_not_apply_o
         service = InterviewService(
             ProfileBuilder(provider, retriever), QuestionGenerator(provider, retriever), AnswerAssessor(provider, retriever), ReportGenerator(provider, SimpleNamespace()), SimpleNamespace(new_id=lambda prefix: prefix + "1")
         )
+        from app.offerpilot.interview import CoveragePlanner
+
+        service.coverage_planner = CoveragePlanner(provider)
         current, question = await service.start("", "private-alias", InterviewConfig(Focus.KNOWLEDGE, Difficulty.MEDIUM, 3, "zh", FeedbackMode.IMMEDIATE), MaterialsInput(jd_text="Queue"))
         before = deepcopy(current)
         if fail_question:

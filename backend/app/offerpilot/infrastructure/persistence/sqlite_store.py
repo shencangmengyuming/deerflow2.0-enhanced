@@ -261,6 +261,9 @@ class SQLiteInterviewStore:
                 if not check.fetchone():
                     raise not_found_error(f"Interview {session.id} not found")
                 raise conflict_error(f"Interview {session.id} version conflict")
+        except sqlite3.Error:
+            conn.rollback()
+            raise unavailable_error("Interview persistence is temporarily unavailable") from None
         finally:
             conn.close()
 
@@ -414,6 +417,7 @@ class SQLiteInterviewStore:
             "startedAt": self._milliseconds(session.started_at),
             "completedAt": (self._milliseconds(session.completed_at) if session.completed_at else None),
             "version": session.version,
+            "report": session.report,
         }
 
     def _dict_to_session(self, data: dict) -> InterviewSession:
@@ -438,6 +442,7 @@ class SQLiteInterviewStore:
             started_at=datetime.utcfromtimestamp(data["startedAt"] / 1000),
             completed_at=(datetime.utcfromtimestamp(data["completedAt"] / 1000) if data.get("completedAt") else None),
             version=data["version"],
+            report=data.get("report"),
         )
         session.profile.sources = session.sources
         # Old snapshots had neither area nor root IDs. Recover from existing

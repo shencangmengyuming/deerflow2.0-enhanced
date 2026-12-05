@@ -4,7 +4,7 @@
 
 When changing interview behavior, read `app/offerpilot/README.md` and run the
 agent, deterministic policy and lifecycle tests there. `interview/agents.py`
-contains bounded structured adapters; all four reuse the lifespan gateway and
+contains bounded structured adapters; all five reuse the lifespan gateway and
 retriever, with no fallback or per-role model construction. Evidence validation
 is field-for-field against supplied context. Knowledge evidence becomes opaque
 public references before domain persistence; private retrieval text is local to
@@ -15,6 +15,15 @@ resolve; unknown refs fail closed. Private bodies remain adapter-local. Question
 context includes typed persisted turns and the pending answer/assessment/decision;
 apply the answer and coverage cursor only after question generation succeeds.
 `interview/tracing.py` accepts only fixed safe metadata via a request-local sink.
+CoveragePlanner chooses ADVANCE targets from bounded candidates and assessed
+history; preserve Go priority/count/last-turn signals and reject invalid or
+current-only selections when alternatives exist. Knowledge-only starts are valid
+when retrieval supplies usable anchors. Freeze question knowledge refs before
+publishing; assessment resolves only those exact refs, never reranks or expands
+to every coverage anchor. Reports persist the public snapshot with a version
+increment and CAS; repeated/rebuilt reads return it, and concurrent writers return
+the CAS winner. Preserve rollback and sanitized errors when report saving fails.
+When changing these contracts, run `tests/offerpilot/test_final_interview.py`.
 
 Policy decisions remain in `domain/interview/policy.py`: preserve Go thresholds,
 root depth limits, area-specific axes and pending-answer completion semantics.
@@ -340,7 +349,9 @@ operations together (default 1). Public results are immutable `ModelResult`,
 Provider errors are sanitized, structured outputs revalidated, and nonvision
 aliases reject image blocks. Focused coverage:
 `uv run pytest tests/offerpilot/test_model_gateway.py tests/test_model_factory.py tests/test_model_config.py -q`.
-Legacy OfferPilot clients remain until application callers migrate.
+Legacy OfferPilot mock clients and stub agents have been removed. Deterministic
+doubles belong under `tests/offerpilot`; production configuration/output failures
+must remain explicit failures.
 
 OfferPilot application composition lives in `app/offerpilot/api/app.py`.
 `app.state.offerpilot_services` holds the frozen `OfferPilotServices` snapshot;
@@ -352,14 +363,25 @@ with sanitized stage errors. Missing speech credentials leave speech absent.
 Speech routes read only the frozen `OfferPilotServices` container. Transcription
 accepts bounded raw audio; TTS accepts strict `text`, `voice`, and `format`, with
 5000 characters by default. Preserve the frontend-compatible top-level speech
-error shapes, but never propagate provider exception text. Mimo receives the
-requested `wav`/`mp3` format; Xunfei is WAV-only and must fail an MP3 request
-before provider invocation. Security middleware rejects disallowed origins,
-uses `secrets.compare_digest` for required Bearer authentication, returns request
-IDs and security headers, and logs only fixed structured metadata (request ID,
-method, path, status, duration, stable error code). Never log query strings,
+error shapes, but never propagate provider exception text. MiMo uses Go's
+`/chat/completions` JSON input_audio/messages/audio protocol, strict base64 output,
+identity encoding and a streamed 32 MiB response limit. ASR retries transient
+failures up to three attempts; TTS does not retry. Accept only 2xx; classify
+408/429/5xx as transient and all other non-2xx, including 3xx, as rejected.
+Xunfei validates decoded input,
+requires terminal frames and wraps raw PCM in a real WAV container; MP3 output
+fails before provider invocation. Its WebSocket logger is detached to protect
+signed query strings. Security middleware rejects disallowed origins and
+validates any configured API key regardless of RequireAuth. Allowed OPTIONS
+returns 204 without auth. The outer recovery boundary decorates every response
+with request ID, no-store and security headers, and logs fixed structured JSON
+metadata (request ID, method, matched route template or unmatched, status,
+duration, stable error code). Never log raw URL paths, query strings,
 headers, bodies, audio, credentials, private evidence, or model content. Coverage:
 `uv run pytest tests/offerpilot/test_speech_contract.py tests/offerpilot/test_security_middleware.py -q`.
+Use `run_offerpilot.py` for safe logging configuration: Uvicorn access logs are
+disabled. Provider DEBUG diagnostics fail closed before private traffic. The
+public knowledge list/search routes are absent; keep retrieval internal.
 Lifespan constructs `ChatService` with that same gateway, session store, and
 40-message chat memory. The chat route reads the authoritative container,
 validates a bounded strict `ChatRequest`, and streams compact UTF-8 Go SSE frames
@@ -421,7 +443,7 @@ Coverage: `uv run pytest tests/offerpilot/test_lifecycle_health.py -q`.
 bounded embedded job JSON extraction precede model selection. `SafeFetcher`
 validates all DNS answers and every redirect, then dials a checked numeric IP
 with origin Host and TLS SNI/certificate verification. Keep each hop's transport
-isolated with `trust_env=False`, TLS >=1.2, no cookies/auth, three redirects,
+isolated with `trust_env=False`, TLS >=1.2, no ambient cookies/auth, three redirects,
 10-second total timeout and 2 MiB streamed limit. Identity content encoding avoids
 decompression allocation; other encodings fail explicitly. Direct transport
 avoids httpx URL logging; httpcore DEBUG fails closed because response headers
@@ -433,9 +455,35 @@ and 2048 visited nodes. Fallback allows four structured URL selections within
 90 seconds (60 seconds per model decision), reads exact observed candidates only
 through the same fetcher, and returns deterministically extracted evidence with
 the original normalized source. Private page content/URLs stay out of traces
-and logs; public trace fields contain generated IDs only. Provider-specific SPA
-adapters and JavaScript execution are outside this generic crawler.
+and logs; public trace fields contain generated IDs only. Fixed Alibaba/ByteDance
+campus adapters preserve Go endpoint/body fixtures through the same safe fetcher.
+Alibaba forwards only page-returned cookie pairs to its same origin; cross-origin
+POST is refused. Inert JS/API discovery inspects at most 256 KiB and 200 matches,
+caps candidates at 32 and pre-reads at eight; JavaScript is never executed.
+Preserve script/API/document provenance: scripts are scanned regardless of MIME,
+never extracted as JD. Discovered output requires structured job JSON or HTML
+body evidence; reject plain-text discovery while retaining direct text reads.
+Ordinary/provider requests share timeout and HTTP-error normalization; transport
+and wall-clock timeouts both map to 408 crawl_timeout.
 Coverage: `uv run pytest tests/offerpilot/test_crawler_security.py tests/offerpilot/test_crawler_api.py tests/offerpilot/test_lifecycle_health.py -q`.
+
+For migration acceptance, use `../docs/offerpilot-python-migration-verification.md`
+and the final-fix report linked there. Run the offline backend suite with live
+smokes disabled, broad Ruff, changed-file format checks, frontend build, E2E
+discovery/self-tests, and GPU verifier self-tests. Live tests require explicit
+opt-in (`OFFERPILOT_LIVE_SMOKE=1` or `DEERFLOW_LIVE_TESTS=1`), never an existing
+config file alone. E2E requires an explicit isolated loopback backend and disables
+trace/screenshot/video retention. GPU soak uses its own port/process/temp DB and
+checks terminal bodies and listener ownership. Live browser, restart, provider
+log inspection and GPU results remain separate authorization/evidence gates.
+E2E execution uses the status-only reporter, fixed JSON/NDJSON parse errors and
+boolean content checks; retain that reporter for private live runs. Media checks
+validate WAV encoding/alignment and complete MPEG frames, then require browser
+decoding. The Node self-tests use only synthetic DOM/audio with network blocked
+and need installed Chromium; they do not start application services. When changing
+these boundaries, run test_final_crawler.py/test_final_speech.py and the web
+offerpilot-e2e-*.test.mjs suite. See closure-fix-report.md in the migration SDD
+directory for the scoped re-review findings and fresh red/green evidence.
 
 The gateway rejects enabled tracing, attached or ambient callbacks, debug/verbose
 output, and structured runnable callback/listener configurations before model

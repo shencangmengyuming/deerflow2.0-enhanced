@@ -196,6 +196,7 @@ class InterviewSession:
     started_at: datetime
     completed_at: datetime | None
     version: int
+    report: dict | None = None
 
     def apply_answer(
         self,

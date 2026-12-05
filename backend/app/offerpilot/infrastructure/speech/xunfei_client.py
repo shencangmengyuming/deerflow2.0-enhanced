@@ -5,13 +5,16 @@ import base64
 import hashlib
 import hmac
 import json
-import time
+import logging
 from datetime import datetime
-from typing import Optional
 from urllib.parse import urlencode, urlparse
 
-import aiohttp
 import websockets
+
+from app.offerpilot.privacy import assert_private_transport
+
+_PRIVATE_LOGGER = logging.Logger("offerpilot.speech.transport", level=logging.CRITICAL + 1)
+_PRIVATE_LOGGER.propagate = False
 
 
 class XunfeiProviderRejectedError(Exception):
@@ -147,8 +150,10 @@ class XunfeiASR:
         """
         url = self._generate_signature()
         result_text = []
+        terminal = False
+        assert_private_transport()
 
-        async with websockets.connect(url) as ws:
+        async with websockets.connect(url, logger=_PRIVATE_LOGGER) as ws:
             # Send handshake parameters
             params = {
                 "common": {"app_id": self.config.app_id},
@@ -191,22 +196,26 @@ class XunfeiASR:
                     response = await asyncio.wait_for(ws.recv(), timeout=1.0)
                     data = _parse_asr_response(response)
                     _append_asr_words(data, result_text)
+                    if data.get("status") == 2:
+                        terminal = True
+                        break
 
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     pass
 
             # Wait for final result
-            while True:
+            while not terminal:
                 try:
                     response = await asyncio.wait_for(ws.recv(), timeout=5.0)
                     data = _parse_asr_response(response)
                     _append_asr_words(data, result_text)
 
                     if data.get("status") == 2:
+                        terminal = True
                         break
 
-                except asyncio.TimeoutError:
-                    break
+                except TimeoutError:
+                    raise XunfeiProviderUnavailableError("speech provider response incomplete") from None
 
         return "".join(result_text)
 
@@ -277,8 +286,9 @@ class XunfeiTTS:
         """
         url = self._generate_signature()
         audio_chunks = []
+        assert_private_transport()
 
-        async with websockets.connect(url) as ws:
+        async with websockets.connect(url, logger=_PRIVATE_LOGGER) as ws:
             # Send synthesis request
             params = {
                 "common": {"app_id": self.config.app_id},
@@ -303,26 +313,19 @@ class XunfeiTTS:
             while True:
                 try:
                     response = await asyncio.wait_for(ws.recv(), timeout=10.0)
-                    result = json.loads(response)
-
-                    if result.get("code") != 0:
-                        raise Exception(f"TTS error: {result.get('message')}")
-
-                    # Get audio data
-                    data = result.get("data", {})
+                    data = _parse_asr_response(response)
                     if data.get("audio"):
-                        audio_chunk = base64.b64decode(data["audio"])
+                        try:
+                            audio_chunk = base64.b64decode(data["audio"], validate=True)
+                        except (ValueError, TypeError):
+                            raise XunfeiInvalidResponseError("speech provider returned an invalid response") from None
                         audio_chunks.append(audio_chunk)
 
                     # Check if complete
                     if data.get("status") == 2:
                         break
 
-                except asyncio.TimeoutError:
-                    break
+                except TimeoutError:
+                    raise XunfeiProviderUnavailableError("speech provider response incomplete") from None
 
         return b"".join(audio_chunks)
-
-
-# Import asyncio at the top level
-import asyncio

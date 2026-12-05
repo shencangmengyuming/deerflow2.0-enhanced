@@ -1,6 +1,9 @@
 """Stable OfferPilot API errors and compatibility exception handlers."""
 
 import logging
+import re
+import secrets
+import time
 
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
@@ -11,7 +14,10 @@ from starlette.exceptions import HTTPException
 from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.offerpilot.api.middleware.middleware import log_request
+
 logger = logging.getLogger(__name__)
+_SAFE_REQUEST_ID = re.compile(r"[0-9a-f]{24}\Z")
 
 
 class APIError(Exception):
@@ -94,18 +100,28 @@ class PrivacyRecoveryMiddleware:
             return
 
         response_started = False
+        started = time.monotonic()
+        state = scope.setdefault("state", {})
+        supplied = dict(scope.get("headers", [])).get(b"x-request-id", b"").decode("latin1")
+        state["request_id"] = supplied if _SAFE_REQUEST_ID.fullmatch(supplied) else secrets.token_hex(12)
+        status = 500
 
         async def track_response(message: Message) -> None:
-            nonlocal response_started
+            nonlocal response_started, status
             if message["type"] == "http.response.start":
                 # Once headers are attempted, a second response is unsafe even if
                 # the transport's send operation raises.
                 response_started = True
+                status = message["status"]
+                headers = {key.lower(): value for key, value in message.get("headers", [])}
+                headers.update({b"x-request-id": state["request_id"].encode(), b"x-content-type-options": b"nosniff", b"referrer-policy": b"no-referrer", b"cache-control": b"no-store"})
+                message["headers"] = list(headers.items())
             await send(message)
 
         try:
             await self.app(scope, receive, track_response)
         except Exception:
+            state["error_code"] = "internal"
             # Never include the exception, traceback, URL, headers, or body here.
             logger.error("Unhandled OfferPilot HTTP failure (response_started=%s)", response_started)
             if not response_started:
@@ -116,6 +132,8 @@ class PrivacyRecoveryMiddleware:
                     logger.error("OfferPilot HTTP recovery response could not be sent")
             # After a partial response, return without completing it. The ASGI
             # server closes the incomplete connection using safe protocol metadata.
+        finally:
+            log_request(scope, status, started)
 
 
 def install_exception_handlers(app: FastAPI) -> None:

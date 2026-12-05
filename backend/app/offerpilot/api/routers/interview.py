@@ -26,6 +26,7 @@ _LABELS = {
     "assessment": "Assess interview answer",
     "report": "Generate interview report",
     "policy": "Decide interview progression",
+    "planner": "Plan interview coverage",
     "persist": "Persist interview state",
 }
 

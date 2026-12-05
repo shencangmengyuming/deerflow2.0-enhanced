@@ -1,8 +1,10 @@
 """Bounded non-executing HTML and embedded job data extraction."""
 
 import json
+import re
 from dataclasses import dataclass
-from urllib.parse import urljoin
+from typing import Literal
+from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 
@@ -94,10 +96,14 @@ def _embedded(soup: BeautifulSoup, source: str) -> Extraction | None:
     return best
 
 
-def extract_document(content: bytes, content_type: str, source: str) -> Extraction:
+def extract_document(content: bytes, content_type: str, source: str, *, discovered: bool = False) -> Extraction:
     markup = content.decode("utf-8", errors="replace")
     media = content_type.split(";", 1)[0].strip().lower()
     if media == "text/plain":
+        # Unlinked input pages keep the plain-text fast path. Discovery must
+        # carry structured job or HTML document evidence, not just enough bytes.
+        if discovered:
+            raise NoContentError()
         text = " ".join(markup.split())
         title = ""
     elif media in ("application/json", "application/ld+json", "text/json"):
@@ -112,9 +118,15 @@ def extract_document(content: bytes, content_type: str, source: str) -> Extracti
             return embedded
         raise NoContentError()
     elif media in ("", "text/html", "application/xhtml+xml"):
-        embedded = _embedded(BeautifulSoup(markup, "html.parser"), source)
+        soup = BeautifulSoup(markup, "html.parser")
+        embedded = _embedded(soup, source)
         if embedded:
             return embedded
+        if discovered:
+            for tag in list(soup.find_all(_IGNORED)):
+                tag.decompose()
+            if not any(len(tag.get_text(" ", strip=True)) >= 40 for tag in soup.find_all(("article", "main", "section", "p", "li"))):
+                raise NoContentError()
         title, text = _visible(markup)
     else:
         raise NoContentError()
@@ -124,22 +136,52 @@ def extract_document(content: bytes, content_type: str, source: str) -> Extracti
     return Extraction(text, title, "generic-html")
 
 
-def observed_urls(content: bytes, source: str, content_type: str) -> tuple[str, ...]:
+@dataclass(frozen=True)
+class ObservedCandidate:
+    url: str
+    role: Literal["script", "api", "document"]
+
+
+def observed_candidates(content: bytes, source: str, content_type: str, *, role: str = "document") -> tuple[ObservedCandidate, ...]:
     """Expose only observed GET candidates, never execute page code."""
-    if content_type.split(";", 1)[0].lower() not in ("", "text/html", "application/xhtml+xml"):
+    media = content_type.split(";", 1)[0].strip().lower()
+    if role != "script" and media not in ("", "text/html", "application/xhtml+xml", "application/javascript", "text/javascript", "application/json", "text/plain"):
         return ()
-    soup = BeautifulSoup(content, "html.parser")
-    result = []
+    bounded = content[: 256 * 1024]
+    soup = BeautifulSoup(bounded, "html.parser")
+    result: dict[str, ObservedCandidate] = {}
+
+    def add(value: str, *, script: bool = False):
+        try:
+            target = normalize_url(urljoin(source, value))
+        except InvalidURLError:
+            return
+        path = urlsplit(target).path.lower()
+        kind = "script" if script or path.endswith((".js", ".mjs")) else "api" if "/api/" in path else "document"
+        if target == source:
+            return
+        if target in result:
+            # Script provenance wins even if an earlier anchor used the same URL.
+            if kind == "script":
+                result[target] = ObservedCandidate(target, kind)
+        elif len(result) < 32:
+            result[target] = ObservedCandidate(target, kind)
+
     for tag in soup.find_all(("a", "script", "link"), limit=128):
         value = tag.get("src") if tag.name == "script" else tag.get("href")
         if not isinstance(value, str) or not value.strip():
             continue
-        try:
-            target = normalize_url(urljoin(source, value))
-        except InvalidURLError:
+        add(value, script=tag.name == "script" or (tag.name == "link" and (tag.get("as") == "script" or "modulepreload" in tag.get("rel", []))))
+    fragments = re.findall(r"""["']((?:https?://|/)[^"'\s<>\\]{2,300})["']""", bounded.decode("utf-8", errors="replace"))[:200]
+    prefixes = [value.rstrip("/") for value in fragments if re.fullmatch(r"/api(?:/v[0-9]+)?/?", value, re.I)][:8]
+    endpoints = [value for value in fragments if value.startswith(("/job/", "/position/", "/search/"))][:24]
+    # Both fragments were literally observed; no script execution or guessed IDs.
+    for value in [*(prefix + endpoint for prefix in prefixes for endpoint in endpoints), *fragments]:
+        if not any(marker in value.lower() for marker in ("/api/", "job", "position", "career", "detail", "search")):
             continue
-        if target != source and target not in result:
-            result.append(target)
-        if len(result) == 32:
-            break
-    return tuple(result)
+        add(value)
+    return tuple(result.values())
+
+
+def observed_urls(content: bytes, source: str, content_type: str) -> tuple[str, ...]:
+    return tuple(candidate.url for candidate in observed_candidates(content, source, content_type))

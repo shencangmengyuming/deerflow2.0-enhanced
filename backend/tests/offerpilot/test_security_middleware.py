@@ -20,7 +20,7 @@ def test_bearer_auth_uses_compare_digest(offerpilot_client, monkeypatch):
 
     assert response.status_code == 401
     assert response.json() == {"error": {"code": "unauthorized", "message": "Unauthorized", "retryable": False}}
-    assert calls == [("wrong-secret", "expected-secret")]
+    assert calls == [(b"wrong-secret", b"expected-secret")]
 
 
 def test_health_is_exempt_from_required_auth(offerpilot_client):

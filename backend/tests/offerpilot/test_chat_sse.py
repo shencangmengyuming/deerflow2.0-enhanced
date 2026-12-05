@@ -107,7 +107,7 @@ def test_sse_utf8_compact_frames_thinking_usage_and_headers(chat_setup):
     ]
     assert b'data: {"type":"thinking_delta","content":"' + "分析".encode() + b'"}\n\n' in response.content
     assert response.headers["content-type"] == "text/event-stream; charset=utf-8"
-    assert response.headers["cache-control"] == "no-cache"
+    assert response.headers["cache-control"] == "no-store"
     assert response.headers["connection"] == "keep-alive"
     assert [(m.role, m.content) for m in chat_setup.memory.get_messages("browser-session")] == [("user", "开始面试"), ("assistant", "答\n案。")]
 

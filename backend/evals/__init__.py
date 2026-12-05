@@ -1,11 +1,7 @@
 """OfferPilot Eval Harness - Python Implementation."""
 
-from .schema import (
-    Corpus, Case, Question, Evidence, PublicText,
-    Report, Metrics, CaseResult, MetricFailure, PrivacyFinding,
-    Thresholds, CoverageRequirements
-)
-from .runner import EvalRunner, CORPUS_SCHEMA_VERSION, REPORT_SCHEMA_VERSION
+from .runner import CORPUS_SCHEMA_VERSION, REPORT_SCHEMA_VERSION, EvalRunner
+from .schema import Case, CaseResult, Corpus, CoverageRequirements, Evidence, MetricFailure, Metrics, PrivacyFinding, PublicText, Question, Report, Thresholds
 
 __all__ = [
     "Corpus",

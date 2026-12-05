@@ -5,13 +5,12 @@ production interview service or any model client.
 """
 
 from dataclasses import dataclass, field
-from typing import List, Optional
 
 
 @dataclass
 class CoverageRequirements:
-    modes: List[str]
-    seniorities: List[str]
+    modes: list[str]
+    seniorities: list[str]
 
 
 @dataclass
@@ -38,7 +37,7 @@ class Question:
     text: str
     kind: str
     difficulty: str
-    evidenceRefIds: List[str]
+    evidenceRefIds: list[str]
 
 
 @dataclass
@@ -53,10 +52,10 @@ class Case:
     title: str
     mode: str
     seniority: str
-    evidenceCatalog: List[Evidence]
-    privateMarkers: List[str]
-    questions: List[Question]
-    publicTexts: List[PublicText]
+    evidenceCatalog: list[Evidence]
+    privateMarkers: list[str]
+    questions: list[Question]
+    publicTexts: list[PublicText]
 
 
 @dataclass
@@ -66,7 +65,7 @@ class Corpus:
     description: str
     requiredCoverage: CoverageRequirements
     thresholds: Thresholds
-    cases: List[Case]
+    cases: list[Case]
 
 
 @dataclass
@@ -84,11 +83,11 @@ class Metrics:
     missingEvidenceQuestionCount: int = 0
     invalidEvidenceRefCount: int = 0
     evidenceKindMismatchCount: int = 0
-    coveredModes: List[str] = field(default_factory=list)
+    coveredModes: list[str] = field(default_factory=list)
     modeCoverageRate: float = 0.0
-    coveredSeniorities: List[str] = field(default_factory=list)
+    coveredSeniorities: list[str] = field(default_factory=list)
     seniorityCoverageRate: float = 0.0
-    coveredModeSeniorityPairs: List[str] = field(default_factory=list)
+    coveredModeSeniorityPairs: list[str] = field(default_factory=list)
     modeSeniorityCoverageRate: float = 0.0
     modeConformantCaseCount: int = 0
     modeConformanceRate: float = 0.0
@@ -103,7 +102,7 @@ class MetricFailure:
     metric: str
     expected: str
     actual: str
-    threshold: Optional[float] = None
+    threshold: float | None = None
 
 
 @dataclass
@@ -118,9 +117,9 @@ class CaseResult:
     mode: str
     seniority: str
     questionCount: int
-    duplicateQuestions: List[str]
+    duplicateQuestions: list[str]
     modeConformant: bool
-    privacyFindings: List[PrivacyFinding]
+    privacyFindings: list[PrivacyFinding]
 
 
 @dataclass
@@ -130,5 +129,5 @@ class Report:
     passed: bool
     thresholds: Thresholds
     metrics: Metrics
-    cases: List[CaseResult]
-    failures: List[MetricFailure]
+    cases: list[CaseResult]
+    failures: list[MetricFailure]

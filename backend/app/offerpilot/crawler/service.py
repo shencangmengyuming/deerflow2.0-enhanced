@@ -31,8 +31,7 @@ class WebCrawler:
         try:
             result = await self._fetcher.fetch(request)
         except NoContentError:
-            if self._gateway is None:
-                raise
+            pass
         else:
             return replace(result, strategy="fast_path", agent="web_crawler", tool="fetch_web_content", trace_id=traces[-1], trace_ids=tuple(traces))
         # All paths and final text originate in fetched evidence. The model can
@@ -41,8 +40,28 @@ class WebCrawler:
             page = await self._fetcher.read(request)
             candidates = list(page.candidates)
             visited = {page.source, normalize_url(request.url)}
+            # Deterministically inspect a bounded set of observed static scripts/APIs.
+            for _ in range(8):
+                choices = [candidate for candidate in candidates if candidate.url not in visited and (self._gateway is None or candidate.role in {"script", "api"})][:32]
+                if not choices:
+                    break
+                candidate = choices[0]
+                target = candidate.url
+                visited.add(target)
+                try:
+                    resource = await self._fetcher.read(CrawlRequest(url=target))
+                except UpstreamError:
+                    continue
+                try:
+                    result = resource.extract(role=candidate.role, discovered=True)
+                except NoContentError:
+                    candidates.extend(item for item in resource.discover(role=candidate.role) if item not in candidates)
+                    continue
+                return replace(result, source=normalize_url(request.url), strategy="static_discovery", agent="web_crawler", tool="fetch_web_resource", trace_id=traces[-1], trace_ids=tuple(traces))
+            if self._gateway is None:
+                raise NoContentError()
             for _ in range(4):
-                choices = [url for url in candidates if url not in visited][:32]
+                choices = [candidate.url for candidate in candidates if candidate.url not in visited][:32]
                 if not choices:
                     break
                 try:
@@ -72,10 +91,11 @@ class WebCrawler:
                 visited.add(decision.url)
                 page = await self._fetcher.read(CrawlRequest(url=decision.url))
                 traces.append(uuid.uuid4().hex)
+                role = "script" if any(candidate.url == decision.url and candidate.role == "script" for candidate in candidates) else "document"
                 try:
-                    result = page.extract()
+                    result = page.extract(role=role, discovered=True)
                 except NoContentError:
-                    candidates.extend(url for url in page.candidates if url not in candidates)
+                    candidates.extend(item for item in page.discover(role=role) if item not in candidates)
                     continue
                 return replace(result, source=normalize_url(request.url), provider="agent-fallback", strategy="agent_fallback", agent="web_crawler", tool="fetch_web_resource", trace_id=traces[-1], trace_ids=tuple(traces))
         raise NoContentError()

@@ -3,7 +3,7 @@
 These tests require a working config.yaml with valid API credentials.
 They are skipped in CI and must be run explicitly:
 
-    PYTHONPATH=. uv run pytest tests/test_client_live.py -v -s
+    DEERFLOW_LIVE_TESTS=1 PYTHONPATH=. uv run pytest tests/test_client_live.py -v
 """
 
 import json
@@ -16,7 +16,9 @@ from deerflow.client import DeerFlowClient, StreamEvent
 
 # Skip entire module in CI or when no config.yaml exists
 _skip_reason = None
-if os.environ.get("CI"):
+if os.environ.get("DEERFLOW_LIVE_TESTS") != "1":
+    _skip_reason = "Live provider tests require explicit DEERFLOW_LIVE_TESTS=1"
+elif os.environ.get("CI"):
     _skip_reason = "Live tests skipped in CI"
 elif not Path(__file__).resolve().parents[2].joinpath("config.yaml").exists():
     _skip_reason = "No config.yaml found — live tests require valid API credentials"

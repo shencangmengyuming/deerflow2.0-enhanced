@@ -22,6 +22,13 @@ from app.offerpilot.interview.ids import IDGenerator
 from .test_interview_policy import assessment, session
 
 
+class FixturePlanner:
+    async def plan(self, current):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(coverage_point_id=current.profile.coverage[0].id, reason="Fixture target")
+
+
 class Assessor:
     def __init__(self):
         self.calls = 0
@@ -43,7 +50,7 @@ async def fixture_at(path, *, create=True):
         initial.config.question_count = 1
         await store.create(initial)
     assessor = Assessor()
-    service = InterviewService(None, None, assessor, None, IDGenerator())
+    service = InterviewService(None, None, assessor, None, IDGenerator(), FixturePlanner())
     commands = CommandRepository(str(path))
     use_cases = InterviewUseCases(service, store, commands, IDGenerator())
     return use_cases, assessor

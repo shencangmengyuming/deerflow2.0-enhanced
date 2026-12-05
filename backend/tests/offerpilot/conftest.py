@@ -18,6 +18,7 @@ def offerpilot_dependencies(tmp_path):
         "settings": OfferPilotSettings(
             _env_file=None,
             offerpilot_require_auth=False,
+            offerpilot_api_key="",
             offerpilot_db_path=str(tmp_path / "offerpilot.db"),
         ),
         # A sentinel satisfies dependency resolution without constructing a provider.

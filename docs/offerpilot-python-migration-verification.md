@@ -1,146 +1,135 @@
 # OfferPilot Python Migration Verification
 
-Date: 2026-12-05
+Date: 2026-12-06. Final unified fix wave plus authorized five-finding closure, baseline `9652fcf`.
 
-This document separates evidence collected in this workspace from live checks
-that were intentionally not claimed. It contains no credentials, provider
-payloads, complete resume, interview answer, model output, or private knowledge.
+This record supersedes the earlier task-12 verification. Detailed design changes,
+file inventory, red/green evidence and deviations are in the
+[final fix report](../.superpowers/sdd/2026-12-05-offerpilot-python-full-migration/final-fix-report.md).
+The scoped re-review found three Important and two Minor residual issues; the
+[closure fix report](../.superpowers/sdd/2026-12-05-offerpilot-python-full-migration/closure-fix-report.md)
+records their exact red/green evidence. Closure implementation and offline checks
+are ready for independent re-review; live acceptance remains UNVERIFIED.
 
-## Verified in this environment
+## Fresh offline verification
 
-### Backend
+Commands below run in `backend/` unless prefixed with `cd web`.
 
-- `cd backend && uv run pytest tests/offerpilot -q --tb=short`
-  - Exit: 0
-  - Result: 723 passed, 1385 existing deprecation warnings, 12.08 seconds.
-- `cd backend && uv run ruff check app/offerpilot tests/offerpilot`
-  - Exit: 1
-  - Result: 16 existing findings in untouched legacy files:
-    `infrastructure/agents/stub_agents.py`, `infrastructure/llm/client.py`,
-    `infrastructure/llm/mock_client.py`, and
-    `infrastructure/speech/xunfei_client.py`.
-  - This acceptance command is not passing and is not reported as passing.
+| Command | Exit | Result |
+| --- | --- | --- |
+| `OFFERPILOT_LIVE_SMOKE=0 DEERFLOW_LIVE_TESTS=0 uv run pytest tests/offerpilot -q --disable-warnings --tb=short` | 0 | 796 passed, 1447 deprecation warnings, 12.42 s |
+| `OFFERPILOT_LIVE_SMOKE=0 DEERFLOW_LIVE_TESTS=0 uv run pytest -q -rs --disable-warnings --tb=short` | 0 | 1468 passed, 3 skipped, 1456 warnings, 31.10 s |
+| `uv run pytest tests/offerpilot/test_final_security.py tests/offerpilot/test_final_speech.py tests/offerpilot/test_final_interview.py tests/offerpilot/test_final_crawler.py tests/offerpilot/test_interview_stream.py -q --disable-warnings --tb=short` | 0 | 98 passed, 140 warnings |
+| `uv run pytest tests/offerpilot/test_final_crawler.py tests/offerpilot/test_final_speech.py tests/offerpilot/test_crawler_security.py tests/offerpilot/test_crawler_api.py tests/offerpilot/test_speech_contract.py -q --disable-warnings --tb=short` | 0 | 201 passed, 4 warnings |
+| `uv run ruff check app/offerpilot tests/offerpilot` | 0 | All checks passed |
+| `uv run ruff check .` | 0 | All checks passed, including legacy eval modules |
+| Changed-file Ruff format checks, exact commands below | 0 | 38 tracked + 9 new Python files already formatted |
+| `uv run pytest scripts/test_offerpilot_soak_verify.py scripts/test_offerpilot_gpu_analyze.py -q` | 0 | 22 passed |
+| `bash -n scripts/offerpilot_gpu_soak.sh scripts/offerpilot_restart_recovery.sh` | 0 | Both scripts parse |
+| `OFFERPILOT_GPU_SOAK_ALLOW_LIVE= bash scripts/offerpilot_gpu_soak.sh --preflight` | 0 | Isolated default port 18082 free; no service started |
+| `OFFERPILOT_GPU_SOAK_ALLOW_LIVE= bash scripts/offerpilot_gpu_soak.sh` | 1, expected | Explicit live authorization required before startup |
+| `OFFERPILOT_RESTART_RECOVERY_ALLOW_LIVE= bash scripts/offerpilot_restart_recovery.sh` | 1, expected | Explicit live authorization required before startup |
+| `cd web && node --test scripts/offerpilot-e2e-preflight.test.mjs scripts/offerpilot-e2e-verify.test.mjs` | 0 | 19 passed, including synthetic offline Chromium DOM/codec checks |
+| `cd web && npm run test:e2e -- --list` | 0 | 3 Chromium tests discovered, no live authorization or server startup |
+| `cd web && npm run build` | 0 | Compiled, TypeScript checked, 14 pages generated |
+| `git diff --check` from repository root | 0 | No whitespace errors |
 
-### Frontend and browser-test infrastructure
+Format checks from `backend/`:
 
-- `cd web && npm install --save-dev @playwright/test@1.59.1 --registry=https://registry.npmmirror.com`
-  - Exit: 0; three packages added and `package-lock.json` updated by npm.
-  - npm warned that local Node 22.22.3 does not satisfy the project's declared
-    Node `>=24 <25` engine. The warning remains an environment limitation.
-- `cd web && OFFERPILOT_E2E_ALLOW_LIVE=1 OFFERPILOT_USE_MOCK=false npm run test:e2e -- --list`
-  - Exit: 0
-  - Result: 3 Chromium tests in one file were discovered and compiled:
-    chat output, resume diagnosis/layout, and short interview/reload/TTS/report.
-- `cd web && npx playwright install chromium`
-  - Exit: 0; the installed Chromium cache was accepted without download.
-- `cd web && npx tsc --noEmit`
-  - Exit: 0.
-- `cd web && npm run build`
-  - Exit: 0; Next.js 16.2.12 compiled, type-checked, generated 14 static pages,
-    and listed all expected dynamic API routes.
-  - The build emitted an existing stale Browserslist-data warning.
+```bash
+git diff --relative --name-only --diff-filter=AM -z -- '*.py' | xargs -0 -r uv run ruff format --check
+git ls-files --others --exclude-standard -z -- '*.py' | xargs -0 -r uv run ruff format --check
+```
 
-The Playwright tests do not intercept backend routes or provide fake model
-responses. They use the existing visible labels and exercise the Next.js BFF.
-Configuration loading now fails closed unless live calls are explicitly
-authorized and `OFFERPILOT_USE_MOCK` is exactly `false`. The web server uses an
-isolated port (3300 by default) and `reuseExistingServer: false`, so an unknown
-already-running Next.js process cannot satisfy the run. The four-case Node
-preflight self-test covers mock enabled, mock unknown, live authorization
-missing, and the explicitly authorized/mock-disabled case.
-The interview test selects the minimum UI-supported five questions, reloads
-while the first question is active, verifies restoration, submits all answers,
-and requests the report. The TTS check accepts only a successful backend audio
-response or an observed browser speech-synthesis fallback.
+The three default skips are `tests/test_client_live.py` (requires explicit
+`DEERFLOW_LIVE_TESTS=1`), `test_offerpilot_phase2a.py` (configured model smoke) and
+`test_speech_service.py` (speech roundtrip), both requiring
+`OFFERPILOT_LIVE_SMOKE=1`. Existing private config alone no longer enables them.
+The root smoke scripts use synchronous pytest entrypoints, temporary storage
+where applicable and assertions rather than private-result printing.
 
-### GPU soak harness
+## What the acceptance tools now enforce
 
-- `cd backend && bash -n scripts/offerpilot_gpu_soak.sh`
-  - Exit: 0.
-- `cd backend && bash scripts/offerpilot_gpu_soak.sh`
-  - Exit: 1 before startup, as designed, with the message requiring explicit
-    `OFFERPILOT_GPU_SOAK_ALLOW_LIVE=1` authorization.
+E2E configuration validates numeric isolated ports, rejects 3000/8081 and
+requires an explicit `http://127.0.0.1:<port>` backend URL. It passes that URL to
+the owned Next.js server's `BACKEND_URL`; server reuse is disabled. Discovery
+does not start a server or authorize model calls. Each live test checks direct
+and BFF health service/version/readiness markers. Trace, screenshot and video
+capture are off, and test output is not retained.
+Execution now uses a status-only reporter: no error text, titles, steps,
+attachments or worker stdout/stderr are printed. JSON/NDJSON parse failures have
+fixed messages; content-sensitive UI checks poll booleans. Retain this reporter
+for private live runs (do not override `--reporter`). Offline sentinel tests
+capture the entire child-process output and compare it against an intentionally
+unsafe list-reporter control, including a real mismatched synthetic DOM question.
 
-The harness captures `nvidia-smi` before startup, starts one backend in a new
-process group, waits for readiness, performs 10 chat calls, 5 resume diagnoses,
-and 3 one-question interviews sequentially, and samples after initialization
-and after each group. The production harness and seven-case offline self-test
-share `offerpilot_gpu_analyze.py`: it subtracts baseline GPU PIDs, accepts only
-new PIDs owned by the verifier backend process tree, fails on unowned PIDs or
-any PID-set replacement/disappearance, and reports only owned-process count and
-aggregate memory. A sequence is a monotonic leak only when every initialized
-sample is non-decreasing, at least one step grows, and final-minus-initialized
-memory exceeds the configurable 512 MiB tolerance. Cleanup targets only the
-process group it started. Random non-sensitive run IDs prevent idempotency-key
-collisions across repeated runs.
+Chat requires nonempty assistant `text_delta`, a successful `done`, then final
+`[DONE]`, with no error or post-terminal data. Resume checks the actual BFF
+`/api/resume` response as well as visible UI completion. Interview waits for
+terminal JSON/NDJSON actions, validates exactly five answer/progress transitions,
+rejects early reports, verifies reload restoration and requires a final report.
+TTS requires supported, internally consistent WAV encoding/alignment or complete
+MPEG frames, followed by successful browser decoding with nonempty samples and
+duration (or the existing observed browser-speech fallback), never just HTTP 200.
+The exact five-byte MP3 and zero-format WAV review fixtures are rejected. Codec
+tests use a generated PCM fixture and embedded LAME silence, with all page network
+requests blocked and GPU disabled. Installed Chromium is required. These checks
+neither start application servers nor prove speaker playback or live TTS quality.
 
-### Restart recovery harness
+Static crawl discovery preserves script/API/document roles and scans scripts
+regardless of MIME; scripts cannot be published as JD. Discovered results require
+structured job JSON or HTML body evidence. Normal and provider requests share
+safe timeout normalization; both HTTPX and wall-clock timeouts return 408
+`crawl_timeout`. MiMo requires 2xx before parsing; 3xx bodies cannot become ASR/TTS
+successes. These changes retain the existing transport security and read limits.
 
-- `cd backend && bash -n scripts/offerpilot_restart_recovery.sh`
-  - Exit: 0.
-- `cd backend && bash scripts/offerpilot_restart_recovery.sh`
-  - Exit: 1 before startup, as designed, requiring explicit live authorization.
+GPU soak defaults to isolated port 18082, binds the process to that exact
+loopback address/port, and uses a mode-700 temporary directory and dedicated
+SQLite DB. Any occupied port fails before startup. Linux `/proc` checks prove
+the listener belongs to the process tree started by the harness before health
+or inference results are accepted. Chat SSE, diagnosis, interview start/answer
+and report bodies must satisfy terminal contracts. Samples still use the shared
+PID/memory analyzer, rejecting unowned GPUs, PID replacement/disappearance and
+monotonic growth beyond tolerance. Cleanup addresses only its own process group
+and temporary artifacts. No actual GPU sample was collected in this wave.
 
-When `OFFERPILOT_RESTART_RECOVERY_ALLOW_LIVE=1` is supplied, the harness binds
-an isolated port (18081 by default), uses a mode-700 temporary directory and a
-dedicated SQLite database, and starts the backend in its own process group. It
-creates an interview, commits one answer, stops only that process group,
-restarts with the same database, then requires 200 responses for snapshot,
-review, and events and checks matching interview/question/turn/event state.
-It prints only status/count evidence, never request or response bodies.
+## Safety, scope and limitations
 
-## Model and GPU configuration evidence
+- No production mock/fabricated fallback entrypoints remain under
+  `backend/app/offerpilot`; the old files and public knowledge list/search router
+  were deleted. Ordinary knowledge DTOs use opaque references. The intentionally
+  preserved authenticated answered-question review endpoint remains able to
+  return its bounded reference body; it is not a public corpus API.
+- `web/src` has no changes. The reference Go backend is unchanged; its parent
+  repository has unrelated pre-existing files outside backend, left untouched.
+  No private config, lockfile or dependency changes were made in this wave.
+- No user-owned service was started, stopped, reused or restarted. No live E2E,
+  GPU inference or crawler website request was performed. No successful live
+  model/speech inference or paid request is evidenced.
+- Deviation: during the first invalid-WAV regression, a missing WebSocket fake
+  allowed an actual Xunfei connection attempt with literal dummy credentials
+  `app`/`key`/`secret`. It failed immediately as provider-unavailable. A throwing
+  connection fake was added before the red rerun; subsequent speech verification
+  used explicit offline transports. We cannot truthfully claim zero external
+  connection attempts. No successful/paid inference was observed.
+- Node is 22.22.3, outside the declared >=24 <25 range. The build succeeds but
+  emits the existing stale Browserslist-data warning. Backend deprecation
+  warnings remain; they are not newly waived test failures.
 
-- Configured OfferPilot alias: `gpt-4`, from `backend/.env` key
-  `OFFERPILOT_DEFAULT_MODEL`; no credential value was read or recorded.
-- The lifecycle creates one `OfferPilotModelGateway`. Its alias cache creates at
-  most one model instance per alias, and one semaphore covers all gateway calls.
-- Measured live instance count: not collected. The live soak was not authorized,
-  so this document does not convert the code-level single-instance invariant
-  into a measured GPU-instance claim.
-- `nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader,nounits`
-  was available and returned no compute rows during the preflight check.
-- GPU memory samples before startup, after initialization, after chat, after
-  resume diagnosis, and after interviews: not collected because the live soak
-  did not run.
+## UNVERIFIED live gates
 
-## Not verified: live browser, restart, and GPU workflows
+Real configured-provider protocol compatibility, live log-leak inspection,
+browser E2E, live restart recovery, GPU PID/memory soak and inference latency
+remain UNVERIFIED. Offline fixtures prove code contracts, not external service
+availability or model quality. There was no authorization to run those workflows.
 
-The following acceptance checks remain unverified and must not be interpreted
-as passing:
+After explicit authorization and provisioning an isolated backend, E2E requires:
 
-1. `cd web && OFFERPILOT_E2E_ALLOW_LIVE=1 OFFERPILOT_USE_MOCK=false npm run
-   test:e2e` was not run against model workflows. The explicit authorization
-   was not provided. The harness now starts its own frontend and will reject an
-   occupied isolated port rather than reuse an unknown service.
-2. `OFFERPILOT_RESTART_RECOVERY_ALLOW_LIVE=1 bash
-   scripts/offerpilot_restart_recovery.sh` was not run because live model calls
-   were not authorized. No interview ID or recovery response is claimed.
-3. `OFFERPILOT_GPU_SOAK_ALLOW_LIVE=1 bash scripts/offerpilot_gpu_soak.sh` was not
-   run. Port 8081 was occupied, and the explicit live authorization flag was not
-   provided. No GPU memory growth or backend GPU PID-count result is claimed.
+```bash
+OFFERPILOT_E2E_ALLOW_LIVE=1 OFFERPILOT_USE_MOCK=false \
+OFFERPILOT_E2E_BACKEND_URL=http://127.0.0.1:18081 npm run test:e2e
+```
 
-To collect the missing evidence safely, authorize the configured local/paid
-model calls explicitly and run the three commands above. The E2E and restart
-harnesses use isolated default ports, while the GPU soak still refuses the
-configured backend URL if it is occupied. Record only status codes, counts, and
-aggregate memory measurements.
-
-## Final review gate observations
-
-- Production search found no `模拟回复`, fixed resume score 70, fixed match score
-  75, or `crawler not fully implemented` string under `backend/app/offerpilot`.
-- The old `infrastructure/llm/mock_client.py` still defines `MockModelClient`,
-  and `infrastructure/llm/client.py` still has a conditional import/construction
-  branch. The current lifespan composition uses `OfferPilotModelGateway`, but
-  the final broad reviewer must decide whether the legacy wrapper remains a
-  production-reachable acceptance failure. This task does not hide or mark it
-  complete.
-- Frontend production source was not modified. Task 12 changes only Playwright
-  infrastructure and dependency metadata under `web`.
-- Full Python-versus-Go fixture comparison for every public endpoint is not
-  claimed by Task 12; prior task contract suites are evidence, and the final
-  whole-workspace review must audit remaining endpoint coverage.
-- Live service logs were not inspected because this task did not own the running
-  services and did not issue private workflow requests. Log-leak acceptance
-  therefore remains unverified in a real provider run.
+Run the restart and GPU scripts only with their respective explicit allow-live
+variables. Keep ports isolated and capture only safe status/count/aggregate
+memory evidence. The implementation is ready for the scoped re-review; these
+live gates must not be relabeled as passed based on offline results.

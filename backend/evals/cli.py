@@ -14,48 +14,38 @@ Usage:
 import argparse
 import json
 import sys
-from pathlib import Path
-from typing import Any, Dict
-
-from .runner import EvalRunner, CORPUS_SCHEMA_VERSION, REPORT_SCHEMA_VERSION
-from .schema import Corpus, Thresholds, CoverageRequirements, Case, Evidence, Question, PublicText
 from dataclasses import asdict
+from typing import Any
+
+from .runner import CORPUS_SCHEMA_VERSION, REPORT_SCHEMA_VERSION, EvalRunner
+from .schema import Case, Corpus, CoverageRequirements, Evidence, PublicText, Question, Thresholds
 
 
 def load_corpus(corpus_path: str) -> Corpus:
     """Load and parse corpus from JSON file."""
-    with open(corpus_path, 'r', encoding='utf-8') as f:
+    with open(corpus_path, encoding="utf-8") as f:
         data = json.load(f)
 
     # Parse corpus
     corpus = Corpus(
-        schemaVersion=data['schemaVersion'],
-        corpusVersion=data['corpusVersion'],
-        description=data['description'],
-        requiredCoverage=CoverageRequirements(
-            modes=data['requiredCoverage']['modes'],
-            seniorities=data['requiredCoverage']['seniorities']
-        ),
-        thresholds=Thresholds(**data['thresholds']),
+        schemaVersion=data["schemaVersion"],
+        corpusVersion=data["corpusVersion"],
+        description=data["description"],
+        requiredCoverage=CoverageRequirements(modes=data["requiredCoverage"]["modes"], seniorities=data["requiredCoverage"]["seniorities"]),
+        thresholds=Thresholds(**data["thresholds"]),
         cases=[
             Case(
-                id=case_data['id'],
-                title=case_data['title'],
-                mode=case_data['mode'],
-                seniority=case_data['seniority'],
-                evidenceCatalog=[
-                    Evidence(**ev) for ev in case_data['evidenceCatalog']
-                ],
-                privateMarkers=case_data['privateMarkers'],
-                questions=[
-                    Question(**q) for q in case_data['questions']
-                ],
-                publicTexts=[
-                    PublicText(**pt) for pt in case_data['publicTexts']
-                ]
+                id=case_data["id"],
+                title=case_data["title"],
+                mode=case_data["mode"],
+                seniority=case_data["seniority"],
+                evidenceCatalog=[Evidence(**ev) for ev in case_data["evidenceCatalog"]],
+                privateMarkers=case_data["privateMarkers"],
+                questions=[Question(**q) for q in case_data["questions"]],
+                publicTexts=[PublicText(**pt) for pt in case_data["publicTexts"]],
             )
-            for case_data in data['cases']
-        ]
+            for case_data in data["cases"]
+        ],
     )
 
     return corpus
@@ -63,16 +53,13 @@ def load_corpus(corpus_path: str) -> Corpus:
 
 def print_schema_info():
     """Print schema version information."""
-    info = {
-        "corpusSchemaVersion": CORPUS_SCHEMA_VERSION,
-        "reportSchemaVersion": REPORT_SCHEMA_VERSION
-    }
+    info = {"corpusSchemaVersion": CORPUS_SCHEMA_VERSION, "reportSchemaVersion": REPORT_SCHEMA_VERSION}
     print(json.dumps(info, indent=2))
 
 
-def report_to_dict(report: Any) -> Dict:
+def report_to_dict(report: Any) -> dict:
     """Convert report dataclass to dict recursively."""
-    if hasattr(report, '__dataclass_fields__'):
+    if hasattr(report, "__dataclass_fields__"):
         result = {}
         for key, value in asdict(report).items():
             result[key] = report_to_dict(value)
@@ -87,33 +74,19 @@ def report_to_dict(report: Any) -> Dict:
 
 def main():
     """Main CLI entry point."""
-    parser = argparse.ArgumentParser(
-        description='OfferPilot Eval Harness - Run quality gate on corpus'
-    )
-    parser.add_argument(
-        '--corpus',
-        default='evals/corpus/v0.3.0-alpha.1.json',
-        help='Path to corpus JSON file'
-    )
-    parser.add_argument(
-        '--pretty',
-        action='store_true',
-        help='Pretty-print JSON output'
-    )
-    parser.add_argument(
-        '--schema',
-        action='store_true',
-        help='Print schema version information and exit'
-    )
+    parser = argparse.ArgumentParser(description="OfferPilot Eval Harness - Run quality gate on corpus")
+    parser.add_argument("--corpus", default="evals/corpus/v0.3.0-alpha.1.json", help="Path to corpus JSON file")
+    parser.add_argument("--pretty", action="store_true", help="Pretty-print JSON output")
+    parser.add_argument("--schema", action="store_true", help="Print schema version information and exit")
 
     # Threshold overrides
-    parser.add_argument('--max-duplicate-rate', type=float)
-    parser.add_argument('--min-evidence-validity', type=float)
-    parser.add_argument('--min-mode-coverage', type=float)
-    parser.add_argument('--min-seniority-coverage', type=float)
-    parser.add_argument('--min-matrix-coverage', type=float)
-    parser.add_argument('--min-mode-conformance', type=float)
-    parser.add_argument('--max-privacy-hits', type=int)
+    parser.add_argument("--max-duplicate-rate", type=float)
+    parser.add_argument("--min-evidence-validity", type=float)
+    parser.add_argument("--min-mode-coverage", type=float)
+    parser.add_argument("--min-seniority-coverage", type=float)
+    parser.add_argument("--min-matrix-coverage", type=float)
+    parser.add_argument("--min-mode-conformance", type=float)
+    parser.add_argument("--max-privacy-hits", type=int)
 
     args = parser.parse_args()
 
@@ -178,5 +151,5 @@ def main():
         sys.exit(1)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
