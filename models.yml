@@ -1,0 +1,72 @@
+# OfferPilot 模型配置
+# 每个分类可配置多个模型，运行时在侧边栏快速切换
+# env_key 引用 .env 中的 API Key 变量名
+# model / base_url / voice 支持 ${ENV_VAR} 引用
+
+text:
+  - name: Claude
+    provider: anthropic
+    model: ${ANTHROPIC_MODEL}
+    env_key: ANTHROPIC_API_KEY
+    base_url: ${ANTHROPIC_BASE_URL}
+
+  - name: GPT
+    provider: openai
+    model: ${OPENAI_MODEL}
+    env_key: OPENAI_API_KEY
+    base_url: ${OPENAI_BASE_URL}
+
+  - name: DeepSeek
+    provider: deepseek
+    model: ${DEEPSEEK_MODEL}
+    env_key: DEEPSEEK_API_KEY
+    base_url: ${DEEPSEEK_BASE_URL}
+
+tts:
+  - name: MiMo TTS
+    provider: mimo
+    model: ${MIMO_TTS_MODEL}
+    env_key: MIMO_API_KEY
+    base_url: ${MIMO_BASE_URL}
+    voice: ${MIMO_TTS_VOICE}
+
+  - name: OpenAI TTS
+    provider: openai
+    model: ${OPENAI_TTS_MODEL}
+    env_key: OPENAI_API_KEY
+    base_url: ${OPENAI_BASE_URL}
+
+  - name: Xunfei TTS
+    provider: xunfei
+    model: spark-tts-v2.5
+    env_key: XUNFEI_API_KEY
+    model_env_key: XUNFEI_TTS_MODEL
+    base_url: wss://tts-api.xfyun.cn/v2/tts
+    base_url_env_key: XUNFEI_TTS_BASE_URL
+    voice: ${XUNFEI_TTS_VOICE}
+    voice_env_key: XUNFEI_TTS_VOICE
+    # 注意: 讯飞还需要 XUNFEI_APP_ID 和 XUNFEI_API_SECRET
+    # 这些需要在后端 .env 中配置，前端配置界面暂不支持
+
+multimodal:
+  - name: MiMo ASR
+    provider: mimo
+    model: ${MIMO_ASR_MODEL}
+    env_key: MIMO_API_KEY
+    base_url: ${MIMO_BASE_URL}
+
+  - name: Whisper
+    provider: openai
+    model: ${OPENAI_ASR_MODEL}
+    env_key: OPENAI_API_KEY
+    base_url: ${OPENAI_BASE_URL}
+
+  - name: Xunfei ASR
+    provider: xunfei
+    model: spark-asr-v2.5
+    env_key: XUNFEI_API_KEY
+    model_env_key: XUNFEI_ASR_MODEL
+    base_url: wss://iat-api.xfyun.cn/v2/iat
+    base_url_env_key: XUNFEI_ASR_BASE_URL
+    # 注意: 讯飞还需要 XUNFEI_APP_ID 和 XUNFEI_API_SECRET
+    # 这些需要在后端 .env 中配置，前端配置界面暂不支持

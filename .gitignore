@@ -1,0 +1,85 @@
+# DeerFlow docker image cache
+docker/.cache/
+# OS generated files
+.DS_Store
+*.local
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Virtual environments
+.venv
+venv/
+
+# Environment variables
+.env
+
+# Configuration files
+config.yaml
+mcp_config.json
+extensions_config.json
+
+# IDE
+.idea/
+.vscode/
+
+# Coverage report
+coverage.xml
+coverage/
+.deer-flow/
+.claude/
+skills/custom/*
+logs/
+log/
+
+# Local git hooks (keep only on this machine, do not push)
+.githooks/
+
+# Local migration review artifacts and snapshots
+.superpowers/
+
+# pnpm
+.pnpm-store
+sandbox_image_cache.tar
+
+# OfferPilot specific
+# Data and runtime
+data/
+uploads/
+runtime/
+backend/data/*.db
+backend/data/*.db-wal
+backend/data/*.db-shm
+
+# Node modules and build artifacts
+node_modules/
+web/node_modules/
+web/.next/
+web/tsconfig.tsbuildinfo
+dist/
+
+# Temporary files
+*.log
+*.pid
+/tmp/
+
+# Audio test files
+*.wav
+*.mp3
+
+# Deployment artifacts
+backend/Dockerfile.langgraph
+config.yaml.bak
+.packs/
+.pack.conf
+*.bundle
+
+# Local development
+.claude/skills/local-dev/

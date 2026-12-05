@@ -1,0 +1,133 @@
+version: '3.8'
+
+# 混合部署：Go 版本 + Python 版本共存
+# 共享同一个数据库 volume
+
+services:
+  # Go 版本 API（原有服务，端口 3001）
+  api-go:
+    build:
+      context: ../OfferPilot
+      dockerfile: Dockerfile
+    container_name: offerpilot-go
+    ports:
+      - "${OFFERPILOT_API_BIND:-127.0.0.1}:${OFFERPILOT_API_PORT:-3001}:3001"
+    environment:
+      - PORT=3001
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL}
+      - OPENAI_MODEL=${OPENAI_MODEL}
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY}
+      - DEEPSEEK_BASE_URL=${DEEPSEEK_BASE_URL}
+      - DEEPSEEK_MODEL=${DEEPSEEK_MODEL}
+      - MIMO_API_KEY=${MIMO_API_KEY}
+      - MIMO_BASE_URL=${MIMO_BASE_URL}
+      - OFFERPILOT_API_KEY=${OFFERPILOT_API_KEY}
+      - OFFERPILOT_REQUIRE_AUTH=true
+      - DB_PATH=/app/data/offerpilot.db
+      - KNOWLEDGE_DIR=/app/knowledge
+      - LOG_LEVEL=info
+    volumes:
+      - offerpilot-shared-data:/app/data  # 共享数据 volume
+      - app-config:/app/config:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:3001/health/ready >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+    networks:
+      - offerpilot-network
+
+  # Python 版本 API（新增服务，端口 8081）
+  api-python:
+    build:
+      context: .
+      dockerfile: Dockerfile.offerpilot
+    container_name: offerpilot-python
+    ports:
+      - "8081:8081"
+    environment:
+      # Server
+      - OFFERPILOT_HOST=0.0.0.0
+      - OFFERPILOT_PORT=8081
+
+      # Auth（使用相同的 API Key）
+      - OFFERPILOT_REQUIRE_AUTH=true
+      - OFFERPILOT_API_KEY=${OFFERPILOT_API_KEY}
+
+      # Database（共享数据库路径）
+      - OFFERPILOT_DB_PATH=/app/data/offerpilot.db
+
+      # LLM（使用相同的配置）
+      - OFFERPILOT_MODEL_PROVIDER=deerflow
+      - OFFERPILOT_DEFAULT_MODEL=${OPENAI_MODEL:-gpt-4}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL}
+
+      # CORS
+      - OFFERPILOT_ALLOWED_ORIGINS=${OFFERPILOT_ALLOWED_ORIGINS:-["http://localhost:3000"]}
+
+    volumes:
+      - offerpilot-shared-data:/app/data  # 共享数据 volume（与 Go 版本相同）
+
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8081/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+    restart: unless-stopped
+    networks:
+      - offerpilot-network
+
+  # Nginx 反向代理（灰度路由）
+  nginx:
+    image: nginx:alpine
+    container_name: offerpilot-nginx
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx-hybrid.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - api-go
+      - api-python
+    restart: unless-stopped
+    networks:
+      - offerpilot-network
+
+  # Web 前端（连接到 Nginx）
+  web:
+    build:
+      context: ../OfferPilot
+      dockerfile: web/Dockerfile
+    container_name: offerpilot-web
+    ports:
+      - "3000:3000"
+    environment:
+      - BACKEND_URL=http://nginx:80  # 通过 Nginx 访问
+      - OFFERPILOT_API_KEY=${OFFERPILOT_API_KEY}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL}
+      - OPENAI_MODEL=${OPENAI_MODEL}
+    volumes:
+      - app-config:/app/config
+    depends_on:
+      - nginx
+    restart: unless-stopped
+    networks:
+      - offerpilot-network
+
+volumes:
+  offerpilot-shared-data:  # 共享数据 volume
+    driver: local
+  app-config:
+    driver: local
+
+networks:
+  offerpilot-network:
+    driver: bridge
